@@ -10,7 +10,7 @@ EXPORT_DLL int createArraysCudaMemory(
 
 	int i,j;
     int NCwall;
-	int ncells,nwc,nwb,ncc;
+	int ncells,nwc,nwb,ncc,nclean;
     int nWallCell;
     int nSolutes;
 
@@ -49,7 +49,7 @@ EXPORT_DLL int createArraysCudaMemory(
     ) return 0;
 
     if(!allocateArraysCudaMem( 
-        NCwall, ncells, nWallCell, nwc, nwb, ncc,
+        NCwall, ncells, nWallCell, nwc, nwb, ncc, nclean,
         cuPtr) 
     ) return 0;
 
@@ -215,14 +215,18 @@ EXPORT_DLL int createArraysCudaMemory(
     #endif
 
     #if SET_COUPLING
-        assignPEKACouplingArraysToCudaMem <<<1,1>>> (garrays,
+        assignCouplingArraysToCudaMem <<<1,1>>> (garrays,
+            cuPtr->activeCoup,
             cuPtr->couplingPEKAIDCells,
+            cuPtr->couplingOFIDCells,
             cuPtr->hCoupInt,
             cuPtr->huCoupInt,
             cuPtr->hvCoupInt,
             cuPtr->hCoupExt,
             cuPtr->huCoupExt,
-            cuPtr->hvCoupExt
+            cuPtr->hvCoupExt,
+            cuPtr->couplingWallIDs,
+            cuPtr->qnCoup
         );
     #endif
 
@@ -349,7 +353,7 @@ EXPORT_DLL int copyComputationControls(
 
 ////////////////////////////////////////////////////////////////
 EXPORT_DLL int allocateArraysCudaMem(
-    int NCwall, int ncells, int nWallCell, int nwc, int nwb, int ncc,
+    int NCwall, int ncells, int nWallCell, int nwc, int nwb, int ncc, int nclean,
     t_cuPtr *cuPtr){
 /*----------------------------*/
 
@@ -421,10 +425,15 @@ EXPORT_DLL int allocateArraysCudaMem(
     
     // --- Coupling Data GPU memory allocation
     #if SET_COUPLING
+
+        // Flag
+        cudaMalloc((void**) &(cuPtr->activeCoup), ncells*sizeof(int));
+
         if (ncc>0){
             // Cells IDs with coupling interface
             cudaMalloc((void**) &(cuPtr->couplingPEKAIDCells), ncc*sizeof(int));
-            
+            cudaMalloc((void**) &(cuPtr->couplingOFIDCells), ncc*sizeof(int));
+
             // Internal data
             cudaMalloc((void**) &(cuPtr->hCoupInt), ncc*sizeof(double));
             cudaMalloc((void**) &(cuPtr->huCoupInt), ncc*sizeof(double));
@@ -434,6 +443,11 @@ EXPORT_DLL int allocateArraysCudaMem(
             cudaMalloc((void**) &(cuPtr->hCoupExt), ncc*sizeof(double));
             cudaMalloc((void**) &(cuPtr->huCoupExt), ncc*sizeof(double));
             cudaMalloc((void**) &(cuPtr->hvCoupExt), ncc*sizeof(double));
+
+            // Wall Int|Ext and its mass flux
+            cudaMalloc((void**) &(cuPtr->couplingWallIDs), ncc*sizeof(int));
+            cudaMalloc((void**) &(cuPtr->qnCoup), ncc*sizeof(double));
+
         }
     #endif
     
@@ -453,7 +467,7 @@ int copyMeshArraysCudaMem(
     
 	int i,j;
     int NCwall;
-	int ncells,nwc,nwb,ncc;
+	int ncells,nwc,nwb,ncc,nclean;
     int nWallCell;
 
 	//Local variables just for allocation
@@ -533,9 +547,14 @@ int copyMeshArraysCudaMem(
 
     // --- Coupling Data from CPU do GPU
     #if SET_COUPLING
+
+        // Flag
+        cudaMemcpy((cuPtr->activeCoup), (carrays->activeCoup), ncells*sizeof(int), cudaMemcpyHostToDevice );
+
         if (ncc>0) {
             // Cells IDs with Coupling Interfaces
-            cudaMemcpy((cuPtr->couplingPEKAIDCells), (carrays->couplingPEKAIDCells), ncc*sizeof(int), cudaMemcpyHostToDevice ); 
+            cudaMemcpy((cuPtr->couplingPEKAIDCells), (carrays->couplingPEKAIDCells), ncc*sizeof(int), cudaMemcpyHostToDevice );
+            cudaMemcpy((cuPtr->couplingOFIDCells), (carrays->couplingOFIDCells), ncc*sizeof(int), cudaMemcpyHostToDevice );
             
             // Internal data
             cudaMemcpy((cuPtr->hCoupInt), (carrays->hCoupInt), ncc*sizeof(double), cudaMemcpyHostToDevice ); 
@@ -546,6 +565,11 @@ int copyMeshArraysCudaMem(
             cudaMemcpy((cuPtr->hCoupExt), (carrays->hCoupExt), ncc*sizeof(double), cudaMemcpyHostToDevice ); 
             cudaMemcpy((cuPtr->huCoupExt), (carrays->huCoupExt), ncc*sizeof(double), cudaMemcpyHostToDevice ); 
             cudaMemcpy((cuPtr->hvCoupExt), (carrays->hvCoupExt), ncc*sizeof(double), cudaMemcpyHostToDevice );
+
+            // Wall Int|Ext and its mass flux
+            cudaMemcpy((cuPtr->couplingWallIDs), (carrays->couplingWallIDs), ncc*sizeof(int), cudaMemcpyHostToDevice );
+            cudaMemcpy((cuPtr->qnCoup), (carrays->qnCoup), ncc*sizeof(double), cudaMemcpyHostToDevice );
+
         }  
     #endif
 
@@ -768,14 +792,18 @@ EXPORT_DLL int freeCudaMemory(t_cuPtr *cuPtr){
 
     // --- Coupling Data free GPU memory 
     #if SET_COUPLING
+        cudaFree(cuPtr->activeCoup);
         cudaFree(cuPtr->nCoupPEKACells);
         cudaFree(cuPtr->couplingPEKAIDCells);
+        cudaFree(cuPtr->couplingOFIDCells);
         cudaFree(cuPtr->hCoupInt);
         cudaFree(cuPtr->huCoupInt);
         cudaFree(cuPtr->hvCoupInt);
         cudaFree(cuPtr->hCoupExt);
         cudaFree(cuPtr->huCoupExt);
         cudaFree(cuPtr->hvCoupExt);
+        cudaFree(cuPtr->couplingWallIDs);
+        cudaFree(cuPtr->qnCoup);
     #endif
       
     return(1);
@@ -1363,79 +1391,33 @@ EXPORT_DLL int freeSoluteCudaMemory(
 
 #if SET_COUPLING
 // --- preCICE Arrays to GPU (Peka)
-__global__ void assignPEKACouplingArraysToCudaMem(
+__global__ void assignCouplingArraysToCudaMem(
     t_arrays *garrays,
-	int *couplingIDCells,
+    int *activeCoup,
+	int *couplingPEKAIDCells,
+    int *couplingOFIDCells,
 	double *hInt,
 	double *huInt,
 	double *hvInt,
     double *hExt,
 	double *huExt,
-	double *hvExt
+	double *hvExt,
+	int *couplingWallIDs,
+	double *qnCoup
 	){
 /*----------------------------*/
     
-	garrays->couplingPEKAIDCells=couplingIDCells;
+    garrays->activeCoup=activeCoup;
+	garrays->couplingPEKAIDCells=couplingPEKAIDCells;
+    garrays->couplingOFIDCells=couplingOFIDCells;
 	garrays->hCoupInt=hInt;
 	garrays->huCoupInt=huInt;
 	garrays->hvCoupInt=hvInt;
 	garrays->hCoupExt=hExt;
 	garrays->huCoupExt=huExt;
 	garrays->hvCoupExt=hvExt;
+    garrays->couplingWallIDs=couplingWallIDs;
+	garrays->qnCoup=qnCoup;
 }
 
-/*
-// --- preCICE Arrays to GPU (OpenFOAM)
-__global__ void assignOPENFOAMCouplingArraysToCudaMem(
-    t_arrays *garrays,
-	double *velocity3D,
-	double *pressure3D,
-	double *alpha2D,
-    double *velocity2D,
-	double *pressure2D
-	){
-
-    
-	garrays->velocity3D=velocity3D;
-	garrays->pressure3D=pressure3D;
-	garrays->alpha2D=alpha2D;
-	garrays->velocity2D=velocity2D;
-	garrays->pressure2D=pressure2D;
-};
-
-
-EXPORT_DLL int createCoupling3DArraysCudaMemory(
-    t_arrays *carrays,
-    t_arrays *garrays,
-    t_cuPtr *cuPtr,
-    int nOFCells){
-
-
-    
-    // Allocate arrays Cuda Memory
-    cudaMalloc((void**) &(cuPtr->velocity3D), 3*nOFCells*sizeof(double)); //vx, vy, vz
-    cudaMalloc((void**) &(cuPtr->pressure3D), nOFCells*sizeof(double));
-    cudaMalloc((void**) &(cuPtr->alpha2D), nOFCells*sizeof(double));
-    cudaMalloc((void**) &(cuPtr->velocity2D), 3*nOFCells*sizeof(double)); //vx, vy, vz
-    cudaMalloc((void**) &(cuPtr->pressure2D), nOFCells*sizeof(double));
-
-    // Copy mesh arrays Cuda Memory
-    cudaMemcpy((cuPtr->velocity3D), (carrays->velocity3D), 3*nOFCells*sizeof(double), cudaMemcpyHostToDevice );
-    cudaMemcpy((cuPtr->pressure3D), (carrays->pressure3D), nOFCells*sizeof(double), cudaMemcpyHostToDevice ); 
-    cudaMemcpy((cuPtr->alpha2D), (carrays->alpha2D), nOFCells*sizeof(double), cudaMemcpyHostToDevice ); 
-    cudaMemcpy((cuPtr->velocity2D), (carrays->velocity2D), 3*nOFCells*sizeof(double), cudaMemcpyHostToDevice ); 
-    cudaMemcpy((cuPtr->pressure2D), (carrays->pressure2D), nOFCells*sizeof(double), cudaMemcpyHostToDevice ); 
-
-    // Assigning OpenFOAM Coupling Arrays to Cuda Memory
-    assignOPENFOAMCouplingArraysToCudaMem <<<1,1>>> (garrays,
-        cuPtr->velocity3D,
-        cuPtr->pressure3D,
-        cuPtr->alpha2D,
-        cuPtr->velocity2D,
-        cuPtr->pressure2D
-    );
-
-    return 1;
-};
-*/
 #endif

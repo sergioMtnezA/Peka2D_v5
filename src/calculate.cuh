@@ -1,3 +1,6 @@
+#ifndef CALCULATE_CUH_
+#define CALCULATE_CUH_
+
 #include <time.h>
 #include <stdlib.h>
 #include <math.h>
@@ -30,7 +33,6 @@ EXPORT_DLL int computeSimulation(
     t_arrays *carrays,
     t_timers *timers,
 	t_message *msg);
-/*----------------------------*/
 
 ////////////////////////////////////////////////////////////////
 EXPORT_DLL int computeInitialBoundaryConditions(
@@ -38,7 +40,6 @@ EXPORT_DLL int computeInitialBoundaryConditions(
     t_arrays *garrays,     
     t_cuPtr *cuPtr,
     t_message *msg);
-/*----------------------------*/
 
 ////////////////////////////////////////////////////////////////
 EXPORT_DLL int computeInitialMassBalance(
@@ -46,7 +47,6 @@ EXPORT_DLL int computeInitialMassBalance(
     t_arrays *garrays,     
     t_cuPtr *cuPtr,
     t_message *msg);
-/*----------------------------*/
 
 ////////////////////////////////////////////////////////////////
 EXPORT_DLL void generateTimeStep(
@@ -56,45 +56,5 @@ EXPORT_DLL void generateTimeStep(
     t_cuPtr *cuPtr,
     t_timers *timers, 
     t_message *msg);
-/*----------------------------*/
-
-// --- Functions for preCICE
-#if SET_COUPLING
-////////////////////////////////////////////////////////////////
-__global__ void readWriteCouplingValues(
-    int nTasks,
-    char cond,
-    t_arrays *arrays);
-/*----------------------------*/
-
-////////////////////////////////////////////////////////////////
-EXPORT_DLL std::vector<double> getCellsCoordinatesAtBC(
-    t_mesh *mesh,
-    int k);
-/*----------------------------*/
-
-////////////////////////////////////////////////////////////////
-// --- update the arrays in CPU <-> GPU
-EXPORT_DLL void updateCouplingArrays(
-    t_arrays *carrays,   
-    t_cuPtr *cuPtr,
-    char cond);
-/*----------------------------*/
-
-////////////////////////////////////////////////////////////////
-// --- create a bounding box for preCICE mapping
-EXPORT_DLL std::vector<double> CouplingBbox(
-    t_mesh *mesh,
-    int k,
-    double margin);
-/*----------------------------*/
-
-////////////////////////////////////////////////////////////////
-// --- Function to map the nearest PEKA coupling cell for each OF face in x-y plane
-EXPORT_DLL void mapOFwithPEKA(
-    t_mesh *mesh,
-    int k,
-    t_coupInterface &ci);
-/*----------------------------*/
 
 #endif

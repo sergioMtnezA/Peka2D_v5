@@ -1037,14 +1037,16 @@ EXPORT_DLL int allocInitCouplingArraysMem(
     // Number of Cells and interfaces
     int ncc, nIFC;
 
+    // Cell ID
+    int id2D, id3D;
+
     // --- Coupling interfaces
     // Fill the t_coupInfo struct (in mesh)
-    k = 0;
     ncc = 0;
 
     nIFC = mesh->cibc->nCoupInterfaces;
     for (i=0; i<nIFC; i++){
-        if(k < MAX_COUP_INTERFACES){
+        if(nIFC < MAX_COUP_INTERFACES){
             mesh->coupInfo[i].interfaceIndex = i;
             mesh->coupInfo[i].offset = ncc;
             mesh->coupInfo[i].nCells = mesh->cibc->cellsIDs[i].nPairs;
@@ -1071,7 +1073,7 @@ EXPORT_DLL int allocInitCouplingArraysMem(
     for(k=0; k<mesh->nCoupInterfaces; k++){
         sprintf(temp,"Coupling interface %d (%.128s): Name %.128s, %d cells, offset %d",
             k, 
-            mesh->meshNameReceived,
+            mesh->meshNameReceived[k],
             mesh->interfaceNameReceived[k],
             mesh->coupInfo[k].nCells,
             mesh->coupInfo[k].offset);
@@ -1085,6 +1087,7 @@ EXPORT_DLL int allocInitCouplingArraysMem(
         
         // Cells IDs
         carrays->couplingPEKAIDCells = (int*)malloc(ncc*sizeof(int));
+        carrays->couplingOFIDCells = (int*)malloc(ncc*sizeof(int));
 
         // Arrays for internal data
         carrays->hCoupInt  = (double*)malloc(ncc*sizeof(double));
@@ -1096,23 +1099,138 @@ EXPORT_DLL int allocInitCouplingArraysMem(
         carrays->huCoupExt = (double*)malloc(ncc*sizeof(double));
         carrays->hvCoupExt = (double*)malloc(ncc*sizeof(double));
 
+        // Wall Int|Ext and its mass flux
+        carrays->couplingWallIDs = (int*)malloc(ncc*sizeof(int));
+        carrays->qnCoup = (double*)malloc(ncc*sizeof(double));
+
+
         // Initialize the cells IDs
         for (k=0; k<mesh->cibc->nCoupInterfaces; k++){
             int off = mesh->coupInfo[k].offset;
             for (i=0; i<mesh->coupInfo[k].nCells; i++){
-                int id = mesh->cibc->cellsIDs[k].cellsIDIn2D[i];
-                if (id < 0 || id >= mesh->ncells){
-                    sprintf(temp, "Coupling interface %d: invalid cell ID %d (pair %d)",
-                        k, id, i);
+                id2D = mesh->cibc->cellsIDs[k].cellsIDIn2D[i];
+                id3D = mesh->cibc->cellsIDs[k].cellsIDIn3D[i];
+                
+                int adj = 0, wID = -1;
+                for (int w=0; w<carrays->nw_calc && !adj; w++){
+                    adj = (carrays->idx1[w]==id2D && carrays->idx2[w]==id3D) ||
+                          (carrays->idx1[w]==id3D && carrays->idx2[w]==id2D);
+                    if (adj) wID = w;
+                }
+                if (!adj){
+                    sprintf(temp, "Coupling interface %d: cells %d and %d (1-based) are not neighbours",
+                        k, id2D+1, id3D+1);
+                    Notify(temp, MSG_ERROR, msg);
+                    return 0;
+                }
+
+
+                if (id2D < 0 || id2D >= mesh->ncells || id3D < 0 || id3D >= mesh->ncells){
+                    sprintf(temp, "Coupling interface %d: invalid cell pair (%d, %d) at pair %d",
+                        k, id2D, id3D, i);
                     Notify(temp, MSG_ERROR,msg);
                     return 0;
                 }
-            carrays->couplingPEKAIDCells[off + i] = id;
+            carrays->couplingPEKAIDCells[off + i] = id2D;
+            carrays->couplingOFIDCells[off + i] = id3D;
+            carrays->hCoupExt[off + i]  = carrays->h[id3D];
+            carrays->huCoupExt[off + i] = carrays->hu[id3D];
+            carrays->hvCoupExt[off + i] = carrays->hv[id3D];
+            
+            carrays->couplingWallIDs[off + i] = wID;
+            carrays->qnCoup[off + i] = 0.0;
             }
         }
     }
 
+    // --- OpenFOAM domain
+    if (ncc>0){
+        identifyCellsInOF(mesh, carrays, msg);
+    }
+    
     return 1;
 }
 
+EXPORT_DLL int identifyCellsInOF(
+    t_mesh *mesh,
+    t_arrays *carrays,
+    t_message *msg){
+/*----------------------------*/
+    
+    // For msg
+    char temp[STR_SIZE*2];
+
+    // Iterators
+    int i, j, k;
+
+    // Cell ID
+    int id;
+    
+    // Bounds
+    double x, y, xMin, xMax, yMin, yMax;
+    xMin = 1e30, yMin = 1e30;
+    xMax = -1e30, yMax = -1e30;
+
+    // Get the max and min x,y positions
+    for (k=0; k<mesh->cibc->nCoupInterfaces; k++){
+        int off = mesh->coupInfo[k].offset;
+        for (i=0; i<mesh->coupInfo[k].nCells; i++){
+            id = mesh->cibc->cellsIDs[k].cellsIDIn3D[i];
+            if (id < 0 || id >= mesh->ncells){
+                sprintf(temp, "Coupling 3D interface %d: invalid cell ID %d (pair %d)",
+                    k, id, i);
+                Notify(temp, MSG_ERROR,msg);
+                return 0;
+            }
+            for (j=0; j<3; j++){
+                x = mesh->g_cells->cells[id].nodes[j]->x;
+                y = mesh->g_cells->cells[id].nodes[j]->y;
+                if (x<xMin){xMin = x;}
+                if (x>xMax){xMax = x;}
+                if (y<yMin){yMin = y;}
+                if (y>yMax){yMax = y;}
+            }
+        }
+    }
+
+    // Set the flag
+    for (k=0; k<mesh->ncells; k++){
+        // Set 1 to activate cell (2D Domain)
+        carrays->activeCoup[k] = 1;
+
+        // Cell coordinates
+        id = mesh->g_cells->cells[k].id;
+        x = mesh->g_cells->cells[k].center[0];
+        y = mesh->g_cells->cells[k].center[1];
+
+        // Verify if the cell is inside the OFdomain
+        if(x >= xMin && x <= xMax && y >= yMin && y <= yMax){
+            // Set 0 to deactivate cell (3D Domain)
+            carrays->activeCoup[k] = 0;
+        }
+    }
+
+    // Keep the coupling interface cells active
+    for (k=0; k<mesh->cibc->nCoupInterfaces; k++){
+        for (i=0; i<mesh->coupInfo[k].nCells; i++){
+            id = mesh->cibc->cellsIDs[k].cellsIDIn3D[i];
+            carrays->activeCoup[id] = 2;
+        }
+    }
+
+    for (k=0; k<mesh->ncells; k++){
+        if (carrays->activeCoup[k] == 0){
+            carrays->h[k]  = 0.0;
+            carrays->hu[k] = 0.0;
+            carrays->hv[k] = 0.0;
+            carrays->u[k]  = 0.0;
+            carrays->v[k]  = 0.0;
+            carrays->sqrh[k] = 0.0;
+            carrays->modulou[k] = 0.0;
+        }
+    }
+
+
+    return 1;
+}
 #endif

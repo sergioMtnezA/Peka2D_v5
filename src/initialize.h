@@ -84,4 +84,11 @@ EXPORT_DLL int allocInitCouplingArraysMem(
     t_message *msg);
 /*----------------------------*/
 
+////////////////////////////////////////////////////////////////
+EXPORT_DLL int identifyCellsInOF(
+    t_mesh *mesh,
+    t_arrays *carrays,
+    t_message *msg);
+/*----------------------------*/
+
 #endif

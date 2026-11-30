@@ -1877,9 +1877,10 @@ EXPORT_DLL int readInternalCouplingBCFile(
     //Load .CIBC File
     fp = fopen(filename, "r");
 	if(!fp){
-		sprintf(temp,"%s file not found",filename);
-		Notify(temp,MSG_ERROR,msg);
-		return 0;
+		sprintf(temp,"%s file not found. Continuing...",filename);
+		Notify(temp,MSG_WARN,msg);
+        mesh->coupOk = 0;
+		return 2;
 	}
 
     //Assign local pointer to pksetup structure
@@ -1951,6 +1952,10 @@ EXPORT_DLL int readInternalCouplingBCFile(
         mesh->cibc->cellsIDs[k].cellsIDIn3D = couplingItfcGroup->cellsIn3D[k];
     }
 
+    sprintf(temp,"Internal coupling BCs file (.CIBC) loaded");
+    Notify(temp,MSG_L1,msg);
+    mesh->coupOk = 1;
+
     return 1;
 };
 
@@ -1965,13 +1970,14 @@ EXPORT_DLL int readCouplingFile(
 	FILE *fp;
     char temp[1024];
 	Peka2D_Coupling *coupling;
-	
+
 	// Load .COUP file
 	fp = fopen(filename,"r");
 	if(!fp){
-		sprintf(temp,"%s file not found",filename);
-		Notify(temp,MSG_ERROR,msg);
-		return 0;
+		sprintf(temp,"%s file not found. Continuing...",filename);
+		Notify(temp,MSG_WARN,msg);
+        mesh->coupOk = 0;
+		return 2;
 	}
 
     // Assign local pointer to pksetup structure
@@ -2045,6 +2051,11 @@ EXPORT_DLL int readCouplingFile(
     strcpy(mesh->velocity3D, coupling->velocity3D);
     strcpy(mesh->pressure3D, coupling->pressure3D);
 
+    sprintf(temp, "Coupling data (.COUP) loaded");
+    Notify(temp, MSG_L1, msg);
+    mesh->coupOk = 1;
+
     return 1;
+
 };
 #endif

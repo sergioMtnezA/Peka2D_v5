@@ -8,6 +8,14 @@ __global__ void g_compute_cell_mass(int nTasks, t_arrays *arrays, double *mass){
     int i = threadIdx.x+(blockIdx.x*blockDim.x);    
     if(i<nTasks){
         idx=arrays->actCells[i];
+
+        // Verify if the cell is in 3D
+        #if SET_COUPLING
+        if(arrays->activeCoup[idx] == 0){
+            return;
+        }
+        #endif
+        
         mass[idx] = arrays->h[idx] * arrays->area[idx];
         //printf("cell %d mass %lf\n",idx,mass[idx]);
     }
@@ -560,7 +568,7 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
 
 
 ////////////////////////////////////////////////////
-__global__ void g_get_dtmin(t_arrays *arrays, double *localDt, int *idmin){
+__global__ void g_get_dtmin(t_arrays *arrays, double *localDt, int *idmin, int ncc){
 /*----------------------------*/	
 	double minDt;
     double minDtLim;
@@ -577,10 +585,17 @@ __global__ void g_get_dtmin(t_arrays *arrays, double *localDt, int *idmin){
     minDt*=arrays->CFL;
 
     #if SET_COUPLING
-    // --- Set the mininum dt considering preCICE dt
-    minDt = min(arrays->preciceDt, minDt);
     minDt = max(minDt, minDtLim);
-    
+
+    if (ncc > 0) {
+        if (arrays->preciceDt - minDt < TOL9) {
+            minDt = arrays->preciceDt;
+        }
+
+        // --- preCICE limit always wins
+        minDt = min(arrays->preciceDt, minDt);
+    }
+
     #endif
 
     //storage time step
@@ -607,6 +622,13 @@ __global__ void g_update_contributions(int nTasks, t_arrays *arrays){
     int i = threadIdx.x+(blockIdx.x*blockDim.x);    
     if(i<nTasks){
         idx=arrays->actCells[i];
+
+        // Verify if is in 3D
+        #if SET_COUPLING
+        if(arrays->activeCoup[idx] == 0){
+            return;
+        }
+        #endif
 
 		total=0.0;
 		total+=arrays->dh[idx];
@@ -660,6 +682,13 @@ __global__ void g_checkpos_h(int nTasks, t_arrays *arrays, int *check){
     int i = threadIdx.x+(blockIdx.x*blockDim.x);    
     if(i<nTasks){
         idx=arrays->actCells[i];
+        
+        // Verify if the cell is in 3D
+        #if SET_COUPLING
+        if(arrays->activeCoup[idx] == 0){
+            return;
+        }
+        #endif
 
         updateh = arrays->h[idx] + arrays->dh[idx]*arrays->dt;
 
@@ -732,6 +761,13 @@ __global__ void g_update_cells(int nTasks, t_arrays *arrays){
     int i = threadIdx.x+(blockIdx.x*blockDim.x);    
     if(i<nTasks){
         idx=arrays->actCells[i];
+
+        // Verify if is in 3D
+        #if SET_COUPLING
+        if(arrays->activeCoup[idx] == 0){
+            return;
+        }
+        #endif
 
 		arrays->h[idx] += arrays->dh[idx]*dt;
 
@@ -817,6 +853,15 @@ __global__ void g_check_wetdry(int nTasks, t_arrays *arrays){
             arrays->solidWallByCell[idw1*ncells+id1]=1;
             arrays->solidWallByCell[idw2*ncells+id2]=1;
 		}
+        
+        //solidWalls from coupling
+        int a1 = arrays->activeCoup[id1];
+        int a2 = arrays->activeCoup[id2];
+		if((a1 == 2 && a2 != 1) || (a2 == 2 && a1 != 1)){
+			arrays->solidWallByCell[idw1*ncells+id1]=1;
+			arrays->solidWallByCell[idw2*ncells+id2]=1;
+		}
+
 	}
 
 }
@@ -837,6 +882,13 @@ __global__ void g_update_wetdry_cells(int nTasks, t_arrays *arrays){
     int i = threadIdx.x+(blockIdx.x*blockDim.x);    
     if(i<nTasks){
         idx=arrays->actCells[i];
+
+        // Verify if the cell is in 3D
+        #if SET_COUPLING
+        if(arrays->activeCoup[idx] == 0){
+            return;
+        }
+        #endif
 
         if(arrays->h[idx] >= arrays->minh){
 

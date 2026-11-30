@@ -1,8 +1,8 @@
 #include "calculate.cuh"
 
-//--- Include preCICE lib
-#include <precice/precice.hpp>
-#include <cmath>
+#if SET_COUPLING
+#include "timeLoopCoupling.cuh"
+#endif
 
 cublasHandle_t cuHandle;
 
@@ -19,7 +19,7 @@ EXPORT_DLL int computeSimulation(
 	char temp[1024], filename[1024];
 
     double t;
-    int nIter, ncc;
+    int nIter;
 
     clock_t stime1, stime2;
     clock_t start0, end0;
@@ -27,14 +27,10 @@ EXPORT_DLL int computeSimulation(
     t_arrays *garrays;
     t_cuPtr cuPtr;
     int nTasks, blocksPerGrid;
-
-    // --- for preCICE
-    int k;
-    std::vector<double> pekaOFbbox;
-    ncc = carrays->nCoupPEKACells;
     
     t=carrays->ti;
     nIter=carrays->nIter;
+
  	//Start GPU initialization time .....................................
 	stime1=clock();
 
@@ -139,192 +135,99 @@ EXPORT_DLL int computeSimulation(
 	//Notify(temp,MSG_L0,msg);
 	//End IO time .....................................   
 
-
-	/////////////////////////////////////////////////////////////////////////
+    /////////////////////////////////////////////////////////////////////////
 	// TIME LOOP
 	/////////////////////////////////////////////////////////////////////////  
     #if SET_COUPLING
-    // --- Creates preCICE participant
-    precice::Participant sweParticipant(mesh->participantName, mesh->configFile, 0, 1);
 
-    // --- Coupling interface informations
-    std::vector<t_coupInterface> ifaces(mesh->nCoupInterfaces);
+    if (mesh->coupOk == 1){
 
-    // --- Define one bounding box for each interface
-    for (k=0; k<mesh->nCoupInterfaces; k++){
-        // Check for ncells == 0
-        if (mesh->coupInfo[k].nCells == 0) continue;
+        sprintf(temp,"Coupling Actiated");
+        Notify(temp,MSG_L1,msg);
 
-        pekaOFbbox = CouplingBbox(mesh, k, 1.0);
-        sweParticipant.setMeshAccessRegion(mesh->meshNameReceived[k], pekaOFbbox);
+        sprintf(temp,"Simulation starts ...............");
+        Notify(temp,MSG_L1,msg);
+
+        //Start computation time .....................................
+        start0=clock();
+
+        if (computeCouplingLoop(
+            spar,
+            mesh, 
+            carrays, 
+            garrays, 
+            &(cuPtr), 
+            timers, 
+            &t, 
+            msg)) {
+            sprintf(temp, "Coupling loop completed");
+            Notify(temp, MSG_L1, msg);
+        } else {
+            sprintf(temp, "Coupling loop failed");
+            Notify(temp, MSG_ERROR, msg);
+            return 0;
+        }
+    } else {
+
+        sprintf(temp,"Coupling deactiated");
+        Notify(temp,MSG_L1,msg);
+
+        sprintf(temp,"Simulation starts ...............");
+        Notify(temp,MSG_L1,msg);
+
+        //Start computation time .....................................
+        start0=clock();
+
+        while(t < carrays->tf){ 
+
+            //update carrays to next time step
+            generateTimeStep(&t, carrays, garrays, &(cuPtr), timers, msg);
+
+            //Start IO time .....................................
+            stime1=clock();
+
+            //print screen info
+            if(carrays->nIter%carrays->nIterOut==0){
+                dump_screen_info(carrays, msg);
+            }
+
+            //write components results
+            if(carrays->dumpComponent){ 
+                //mass balance file
+                write_massBalance(spar.dir, carrays, msg);  
+
+                carrays->indexDump++;	
+            }        
+
+            //write output results
+            if(carrays->dumpState){
+                //VTK file
+                sprintf(filename,"%sstate%d.vtk",spar.dir,carrays->indexOut);
+                if(write_vtk_state(filename,mesh,carrays,msg)){
+                    sprintf(temp,"State%d VTK file written",carrays->indexOut);
+                    Notify(temp,MSG_L1,msg);	
+                } 
+
+                carrays->indexOut++;	
+            }
+
+            carrays->nIter++;
+
+            stime2=clock();
+            timers->writeOut += double(stime2-stime1)/CLOCKS_PER_SEC;
+            //End IO time .....................................          
+
+            // sprintf(filename,"%sprueba.vtk",spar.dir);
+            // if(write_vtk_state(filename,mesh,carrays,msg)){
+            //     sprintf(temp,"Prueba VTK file written");
+            //     Notify(temp,MSG_L1,msg);	
+            // }  
+            // getchar();
+
+        }
     }
 
-    // --- Initialize preCICE participant
-    sweParticipant.initialize();
 
-    // --- OpenFOAM faces, coordinates, buffers and map for each interface
-    for (k=0; k<mesh->nCoupInterfaces; k++){
-        // Access the coupling interface
-        t_coupInterface &ci = ifaces[k];
-
-        // Check if nCells == 0
-        if (mesh->coupInfo[k].nCells == 0) continue;
-
-        // Get the number of OpenFOAM faces and mesh dimension
-        ci.OFFaces = sweParticipant.getMeshVertexSize(mesh->meshNameReceived[k]);
-        ci.meshDim = sweParticipant.getMeshDimensions(mesh->meshNameReceived[k]);
-
-        // Vertex IDs and coordinates
-        ci.vertexIDs.resize(ci.OFFaces);
-        ci.OFCoord.resize(ci.OFFaces*ci.meshDim);
-        sweParticipant.getMeshVertexIDsAndCoordinates(mesh->meshNameReceived[k], ci.vertexIDs, ci.OFCoord);
-
-        // Buffers OpenFOAM -> Peka
-        ci.alpha2D.resize(ci.OFFaces);
-        ci.velocity2D.resize(ci.OFFaces*ci.meshDim);
-        ci.pressure2D.resize(ci.OFFaces);
-
-        // Buffers Peka -> OpenFOAM
-        ci.alpha3D.resize(ci.OFFaces);
-        ci.velocity3D.resize(ci.OFFaces*ci.meshDim);
-        ci.pressure3D.resize(ci.OFFaces);
-
-        // Manual neares-neighbor mapping
-        mapOFwithPEKA(mesh, k, ci);
-
-        sprintf(temp, "Interface %d (%s): # %d, %d Peka Cells, %d OpenFOAM Faces, max map dist %.4lf",
-            k, mesh->meshNameReceived[k], mesh->coupInfo[k].interfaceIndex,
-            mesh->coupInfo[k].nCells, ci.OFFaces, ci.mapMaxDist);
-        Notify(temp, MSG_L1, msg);
-    }
-
-    sprintf(temp,"Simulation starts ...............");
-    Notify(temp,MSG_L1,msg);
-
-    //Start computation time .....................................
-    start0=clock();
-
-    while(t < carrays->tf){
-        // --- preCICE max dt
-        carrays->preciceDt = sweParticipant.getMaxTimeStepSize();
-        
-        // --- Send the dt to GPU
-        cudaMemcpy(&(garrays->preciceDt), &(carrays->preciceDt), sizeof(double), cudaMemcpyHostToDevice);
-
-        //update carrays to next time step
-        generateTimeStep(&t, carrays, garrays, &(cuPtr), timers, msg);
-
-        // --- After updating the fields
-        nTasks = carrays->nCoupPEKACells;
-        blocksPerGrid = nTasks/threadsPerBlock + 1;
-
-        // --- Update hCoupInt, huCoupInt and hvCoupInt with the mesh values
-        readWriteCouplingValues <<<blocksPerGrid,threadsPerBlock>>> (nTasks, 'r', garrays);
-        updateCouplingArrays(carrays,  &(cuPtr), 'r');
-
-        // --- Read the arrays from preCICE
-        for (k=0; k<mesh->nCoupInterfaces; k++){
-            t_coupInterface &ci = ifaces[k];
-            if(mesh->coupInfo[k].nCells == 0) continue;
-
-            // Alpha
-            sweParticipant.readData(
-                mesh->meshNameReceived[k],
-                mesh->alphaWater2D,
-                ci.vertexIDs,
-                carrays->dt,
-                ci.alpha2D);
-            
-            // Velocity
-            sweParticipant.readData(
-                mesh->meshNameReceived[k],
-                mesh->velocity2D,
-                ci.vertexIDs,
-                carrays->dt,
-                ci.velocity2D);
-            
-            // Pressure
-            sweParticipant.readData(
-                mesh->meshNameReceived[k],
-                mesh->pressure2D,
-                ci.vertexIDs,
-                carrays->dt,
-                ci.pressure2D);
-        }
-
-
-
-
-/*
-        // --- Pass the write arrays to preCICE
-        sweParticipant.writeData(mesh->meshName, mesh->alphaWater2D, preCICEcellsIDs,
-            precice::span<const double>(carrays->hCoupInt, carrays->nCouplingCells)); // <---- UPDATE THIS
-        sweParticipant.writeData(mesh->meshName, mesh->velocity2D, preCICEcellsIDs,
-            precice::span<const double>(carrays->huCoupInt, carrays->nCouplingCells)); // <---- UPDATE THIS
-        sweParticipant.writeData(mesh->meshName, mesh->pressure2D, preCICEcellsIDs,
-            precice::span<const double>(carrays->hvCoupInt, carrays->nCouplingCells)); // <---- UPDATE THIS
-*/
-
-        // FUNCTION HERE 3D -> 2D
-
-        //Function performing average values
-
-
-        // --- Update hCoup, huCoup and hvCoup with the received values
-        //readWriteCouplingValues <<<blocksPerGrid,threadsPerBlock>>> (nTasks, 'w', garrays);
-        //updateCouplingArrays(carrays,  &(cuPtr), 'w');
-        
-
-
-        
-        //Start IO time .....................................
-        stime1=clock();
-
-        //print screen info
-        if(carrays->nIter%carrays->nIterOut==0){
-            dump_screen_info(carrays, msg);
-        }
-
-        //write components results
-        if(carrays->dumpComponent){ 
-            //mass balance file
-            write_massBalance(spar.dir, carrays, msg);  
-
-            carrays->indexDump++;	
-        }        
-
-        //write output results
-        if(carrays->dumpState){
-            //VTK file
-            sprintf(filename,"%sstate%d.vtk",spar.dir,carrays->indexOut);
-            if(write_vtk_state(filename,mesh,carrays,msg)){
-                sprintf(temp,"State%d VTK file written",carrays->indexOut);
-                Notify(temp,MSG_L1,msg);	
-            } 
-
-            carrays->indexOut++;	
-        }
-
-        carrays->nIter++;
-
-        stime2=clock();
-        timers->writeOut += double(stime2-stime1)/CLOCKS_PER_SEC;
-        //End IO time .....................................          
-
-
-        // sprintf(filename,"%sprueba.vtk",spar.dir);
-        // if(write_vtk_state(filename,mesh,carrays,msg)){
-        //     sprintf(temp,"Prueba VTK file written");
-        //     Notify(temp,MSG_L1,msg);	
-        // }  
-        // getchar();
-
-        //--- advance preCICE dt
-        sweParticipant.advance(carrays->dt);
-    }
-    // --- preCICE end communication
-    sweParticipant.finalize();
-    
     #endif
 	/////////////////////////////////////////////////////////////////////////
 	// END TIME LOOP
@@ -338,7 +241,6 @@ EXPORT_DLL int computeSimulation(
 
     sprintf(temp,"Computation loop completed");
     Notify(temp,MSG_L1,msg);
-
 
 
     //Start closing time .....................................
@@ -517,9 +419,7 @@ EXPORT_DLL void generateTimeStep(
 
     cudaMemcpy(&(garrays->nIter), &(carrays->nIter), sizeof(int), cudaMemcpyHostToDevice );
     cudaMemcpy(&(garrays->indexOut), &(carrays->indexOut), sizeof(int), cudaMemcpyHostToDevice );
-    cudaMemcpy(&(garrays->indexDump), &(carrays->indexDump), sizeof(int), cudaMemcpyHostToDevice );
-
-
+    cudaMemcpy(&(garrays->indexDump), &(carrays->indexDump), sizeof(int), cudaMemcpyHostToDevice ); 
 
     //Start wallCalculus time .....................................
 	stime1=clock();
@@ -561,18 +461,15 @@ EXPORT_DLL void generateTimeStep(
         g_bound_solute_calculus <<<blocksPerGrid,threadsPerBlock>>> (nTasks, garrays);
     }
     #endif
-  
     
     nTasks=carrays->nw_calc;
     cublasIdamin(cuHandle, nTasks, cuPtr->localDt, 1, cuPtr->index);
     // --- preCICE dt is evaluated inside this function
-	g_get_dtmin <<<1,1>>>  (garrays, cuPtr->localDt, cuPtr->index);
-
+	g_get_dtmin <<<1,1>>>  (garrays, cuPtr->localDt, cuPtr->index, carrays->nCoupPEKACells);
 
     nTasks=carrays->nActCells;
     blocksPerGrid = nTasks/threadsPerBlock + 1; 
     g_update_contributions <<<blocksPerGrid,threadsPerBlock>>> (nTasks, garrays);
-
 
     #if SET_SOLUTE
     #if SET_SOLUTE_UNROLL==0  //compact 
@@ -589,9 +486,7 @@ EXPORT_DLL void generateTimeStep(
 
 	stime2=clock();
 	timers->wallCalculus += double(stime2-stime1)/CLOCKS_PER_SEC;
-    //End wallCalculus time .....................................  
-
-
+    //End wallCalculus time .....................................   
 
     //Start cellUpdating time .....................................
 	stime1=clock();
@@ -611,7 +506,6 @@ EXPORT_DLL void generateTimeStep(
             g_reduce_dt <<<1,1>>> (garrays);
         }
     }
-
 
     g_set_new_dt <<<1,1>>> (garrays);
     cudaMemcpy(&(carrays->t), &(garrays->t), sizeof(double), cudaMemcpyDeviceToHost );
@@ -874,175 +768,5 @@ EXPORT_DLL void generateTimeStep(
 	timers->wetDryFix += double(stime2-stime1)/CLOCKS_PER_SEC;
     //End wetDryFix time .....................................  
     #endif
-
-
+    
 }
-
-#if SET_COUPLING
-////////////////////////////////////////////////////////////////
-// --- Copy h, hu, hv of the coupling BC
-__global__ void readWriteCouplingValues(
-    int nTasks,
-    char cond,
-    t_arrays *arrays){
-/*----------------------------*/
-
-    int idx;
-    int i = threadIdx.x+(blockIdx.x*blockDim.x);
-
-    if(i<nTasks){
-        if (cond == 'r'){
-            idx = arrays->couplingPEKAIDCells[i];
-            arrays->hCoupInt[i]  = arrays->h[idx];
-            arrays->huCoupInt[i] = arrays->hu[idx];
-            arrays->hvCoupInt[i] = arrays->hv[idx];
-        }
-        else if (cond == 'w'){
-            idx = arrays->couplingPEKAIDCells[i];
-            arrays->h[idx] = arrays->hCoupExt[i];
-            arrays->hu[idx] = arrays->huCoupExt[i];
-            arrays->hv[idx] = arrays->hvCoupExt[i];
-        }
-    }
-}
-
-////////////////////////////////////////////////////////////////
-// --- Cells coordinates at the preCICE Coupling BC
-EXPORT_DLL std::vector<double> getCellsCoordinatesAtBC(
-    t_mesh *mesh,
-    int k){
-/*----------------------------*/
-    
-    int j;
-    int cellID;
-    int iOut;
-    std::vector<double> coords;
-    iOut = mesh->coupInfo[k].interfaceIndex;
-
-    for(j=0; j<mesh->coupInfo[k].nCells; j++){
-        cellID = mesh->cibc->cellsIDs[k].cellsIDIn2D[j];
-        coords.push_back(mesh->g_cells->cells[cellID].center[0]); // x
-        coords.push_back(mesh->g_cells->cells[cellID].center[1]); // y
-    }
-
-    return coords;
-}
-
-////////////////////////////////////////////////////////////////
-// --- update the arrays in CPU <-> GPU
-EXPORT_DLL void updateCouplingArrays(
-    t_arrays *carrays,   
-    t_cuPtr *cuPtr,
-    char cond){
-/*----------------------------*/
-    
-    int ncc;
-
-    ncc = carrays->nCoupPEKACells;
-
-    if (cond == 'r'){
-        cudaMemcpy(carrays->hCoupInt, cuPtr->hCoupInt, ncc*sizeof(double), cudaMemcpyDeviceToHost);
-        cudaMemcpy(carrays->huCoupInt, cuPtr->huCoupInt, ncc*sizeof(double), cudaMemcpyDeviceToHost);
-        cudaMemcpy(carrays->hvCoupInt, cuPtr->hvCoupInt, ncc*sizeof(double), cudaMemcpyDeviceToHost);
-    }
-    else if (cond == 'w'){
-        cudaMemcpy(cuPtr->hCoupExt, carrays->hCoupExt, ncc*sizeof(double), cudaMemcpyHostToDevice);
-        cudaMemcpy(cuPtr->huCoupExt, carrays->huCoupExt, ncc*sizeof(double), cudaMemcpyHostToDevice);
-        cudaMemcpy(cuPtr->hvCoupExt, carrays->hvCoupExt, ncc*sizeof(double), cudaMemcpyHostToDevice);
-    }
-}
-
-
-// --- Create bounding boxes for preCICE direct mesh access
-// The margin should be sufficent to include the OpenFOAM patches
-// Returns an empty vector if no Cells
-EXPORT_DLL std::vector<double> CouplingBbox(
-    t_mesh *mesh,
-    int k,
-    double margin){
-
-    int j;
-    int nCells;
-
-    nCells = mesh->coupInfo[k].nCells;
-    
-    // If nCells == 0 return empty vector
-    if (nCells == 0) {
-        return std::vector<double>();
-    }
-
-    // Get the coordinates
-    std::vector<double> coords2D = getCellsCoordinatesAtBC(mesh, k);   // x,y
-    
-    // Create a bounding box
-    std::vector<double> bbox = { 1e30, -1e30, 1e30, -1e30, -1e3, 1e3 };
-   
-    // Update the limits of the boundingbox
-    for (j = 0; j < nCells; j++) {
-        bbox[0] = fmin(bbox[0], coords2D[2*j]);   bbox[1] = fmax(bbox[1], coords2D[2*j]);
-        bbox[2] = fmin(bbox[2], coords2D[2*j+1]); bbox[3] = fmax(bbox[3], coords2D[2*j+1]);
-    }
-
-    // Add and remove the margin value
-    bbox[0] -= margin; bbox[1] += margin;
-    bbox[2] -= margin; bbox[3] += margin;
-
-    return bbox;
-}
-
-// --- Function to map the nearest PEKA coupling cell for each OF face in x-y plane
-EXPORT_DLL void mapOFwithPEKA(
-    t_mesh *mesh,
-    int k,
-    t_coupInterface &ci){
-    
-    int i, j;
-    int offset;
-    int nCells;
-    double dx, dy, dist, distMin;
-    double xOFCell, yOFCell, xPKCell, yPKCell;
-    
-    // Offset in array position from one to another interface.
-    offset = mesh->coupInfo[k].offset;
-
-    // Number of cells of the interface
-    nCells = mesh->coupInfo[k].nCells;
-    
-    // Peka Coordinates
-    std::vector<double> pcc = getCellsCoordinatesAtBC(mesh, k);
-    
-    // Resize the std::vector and assign -1 values
-    ci.map.assign(ci.OFFaces, -1);
-
-    // Assign the maxDist as 0
-    ci.mapMaxDist = 0.0;
-
-    // --- For every OF Cell
-    for (i=0; i<ci.OFFaces; i++){
-        distMin = 1e30;
-
-        // --- OF cell coordinates
-        xOFCell = ci.OFCoord[(i*3)];
-        yOFCell = ci.OFCoord[(i*3)+1];
-        
-        // --- For every Peka Cell
-        for (j=0; j<nCells; j++){
-
-            // --- Peka cell coordinate
-            xPKCell = pcc[(j*2)];
-            yPKCell = pcc[(j*2)+1];
-            dx = (xPKCell - xOFCell);
-            dy = (yPKCell - yOFCell);
-            dist = sqrt(dx*dx + dy*dy);
-
-            // --- Map the index of Peka cell 
-            if (dist < distMin){
-                distMin = dist;
-                ci.map[i] = offset + j;
-            }
-        }
-        ci.mapMaxDist = fmax(ci.mapMaxDist, distMin);
-    }
-};
-
-#endif
