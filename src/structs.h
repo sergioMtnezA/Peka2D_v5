@@ -9,13 +9,6 @@
 #if SET_COUPLING
 #include <vector>
 
-// Coupling BC states
-#define COUP_NONE      0   // both dry / no exchange (all Neumann)
-#define COUP_SUB_2D3D  1
-#define COUP_SUB_3D2D  2
-#define COUP_SUP_2D3D  3
-#define COUP_SUP_3D2D  4
-
 #endif
 
 typedef struct t_message_ t_message;

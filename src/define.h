@@ -158,9 +158,6 @@
 #define TOL14 1e-14
 #define TOL16 1e-16
 
-#define COUP_KEEP 1.0e30
-
-
 #ifndef _PI_
 	#define _PI_ 3.1415926535897
 #endif
