@@ -148,6 +148,28 @@ int loadSimulationDomain(
 	} 
 	#endif	
 
+	#if SET_COUPLING
+	//Load coupling data
+	if(msg->error){
+		return 0;
+	} else {
+		char filename[1024];
+		sprintf(filename,"%s%s.COUP",spar->dir,spar->proj);
+		readCouplingFile(filename, pksetup, mesh, msg);
+	}
+
+	//Load Internal Boundary Coupling data
+	if(msg->error){
+		return 0;
+	} else {
+		char filename[1024];
+		sprintf(filename,"%s%s.CIBC",spar->dir,spar->proj);
+		readInternalCouplingBCFile(filename, pksetup, mesh, msg);
+	}
+	#else
+	sprintf(temp,"Coupling is off");
+	Notify(temp,MSG_L1,msg);
+	#endif
 
     //Load boundary conditions
 	if(msg->error){
@@ -246,7 +268,7 @@ int initializeComputationArrays(
 
 		//reconstruct mesh arrays
 		if(initilizeBoundaryMeshArrays(spar, mesh, carrays, msg)){
-			sprintf(temp,"Initialize mesh arrays completed");
+			sprintf(temp,"Initialize boundary arrays completed");
 			Notify(temp,MSG_L2,msg);		
 		}  						
      
@@ -272,6 +294,28 @@ int initializeComputationArrays(
 			Notify(temp,MSG_L2,msg);		
 		} 
 
+	} 	
+	#endif
+
+	// Create Coupling CPU Arrays
+	#if SET_COUPLING
+
+	// Default is activate every cell
+	carrays->activeCoup = (int*)malloc(mesh->ncells*sizeof(int));
+	for (int k=0; k<mesh->ncells; k++) carrays->activeCoup[k] = 1;
+	carrays->nCoupPEKACells = 0;
+
+	if(msg->error){
+		return 0;
+	} else if (mesh->coupOk == 0) {
+		sprintf(temp,"Coupling arrays memory is not initially allocated.");
+		Notify(temp,MSG_WARN,msg);
+	} else {
+		// Allocate RAM memory and initialize basic variables
+		if(allocInitCouplingArraysMem(mesh, carrays, msg)){
+			sprintf(temp,"Coupling arrays memory initial allocation completed");
+			Notify(temp,MSG_L2,msg);
+		}
 	} 	
 	#endif
 

@@ -1,5 +1,9 @@
 #include "calculate.cuh"
 
+#if SET_COUPLING
+#include "timeLoopCoupling.cuh"
+#endif
+
 cublasHandle_t cuHandle;
 
 ////////////////////////////////////////////////////////////////
@@ -21,12 +25,11 @@ EXPORT_DLL int computeSimulation(
     clock_t start0, end0;
 
     t_arrays *garrays;
-    t_cuPtr cuPtr; 
+    t_cuPtr cuPtr;
     int nTasks, blocksPerGrid;
-
+    
     t=carrays->ti;
     nIter=carrays->nIter;
-     
 
  	//Start GPU initialization time .....................................
 	stime1=clock();
@@ -77,7 +80,6 @@ EXPORT_DLL int computeSimulation(
     //cudaDeviceSetLimit(cudaLimitMallocHeapSize, heapsize);     
     //sprintf(temp,"HEAP memory set");
     //Notify(temp,MSG_L3,msg);
-
 
     //create CUDA memory and initialize
     cudaMalloc( (void **) &garrays, sizeof(t_arrays));
@@ -133,67 +135,100 @@ EXPORT_DLL int computeSimulation(
 	//Notify(temp,MSG_L0,msg);
 	//End IO time .....................................   
 
-
-
-
-	/////////////////////////////////////////////////////////////////////////
+    /////////////////////////////////////////////////////////////////////////
 	// TIME LOOP
-	/////////////////////////////////////////////////////////////////////////
-    sprintf(temp,"Simulation starts ...............");
-    Notify(temp,MSG_L1,msg);
+	/////////////////////////////////////////////////////////////////////////  
+    #if SET_COUPLING
 
-    //Start computation time .....................................
-	start0=clock();
+    if (mesh->coupOk == 1){
 
-	while(t < carrays->tf){
+        sprintf(temp,"Coupling Actiated");
+        Notify(temp,MSG_L1,msg);
 
-        //update carrays to next time step
-		generateTimeStep(&t, carrays, garrays, &(cuPtr), timers, msg);
+        sprintf(temp,"Simulation starts ...............");
+        Notify(temp,MSG_L1,msg);
 
-     	//Start IO time .....................................
-        stime1=clock();
+        //Start computation time .....................................
+        start0=clock();
 
-        //print screen info
-        if(carrays->nIter%carrays->nIterOut==0){
-            dump_screen_info(carrays, msg);
+        if (computeCouplingLoop(
+            spar,
+            mesh, 
+            carrays, 
+            garrays, 
+            &(cuPtr), 
+            timers, 
+            &t, 
+            msg)) {
+            sprintf(temp, "Coupling loop completed");
+            Notify(temp, MSG_L1, msg);
+        } else {
+            sprintf(temp, "Coupling loop failed");
+            Notify(temp, MSG_ERROR, msg);
+            return 0;
         }
+    } else {
 
-        //write components results
-        if(carrays->dumpComponent){ 
-            //mass balance file
-            write_massBalance(spar.dir, carrays, msg);  
+        sprintf(temp,"Coupling deactiated");
+        Notify(temp,MSG_L1,msg);
 
-            carrays->indexDump++;	
-        }        
+        sprintf(temp,"Simulation starts ...............");
+        Notify(temp,MSG_L1,msg);
 
-        //write output results
-        if(carrays->dumpState){
-            //VTK file
-            sprintf(filename,"%sstate%d.vtk",spar.dir,carrays->indexOut);
-            if(write_vtk_state(filename,mesh,carrays,msg)){
-                sprintf(temp,"State%d VTK file written",carrays->indexOut);
-                Notify(temp,MSG_L1,msg);	
-            } 
+        //Start computation time .....................................
+        start0=clock();
 
-            carrays->indexOut++;	
+        while(t < carrays->tf){ 
+
+            //update carrays to next time step
+            generateTimeStep(&t, carrays, garrays, &(cuPtr), timers, msg);
+
+            //Start IO time .....................................
+            stime1=clock();
+
+            //print screen info
+            if(carrays->nIter%carrays->nIterOut==0){
+                dump_screen_info(carrays, msg);
+            }
+
+            //write components results
+            if(carrays->dumpComponent){ 
+                //mass balance file
+                write_massBalance(spar.dir, carrays, msg);  
+
+                carrays->indexDump++;	
+            }        
+
+            //write output results
+            if(carrays->dumpState){
+                //VTK file
+                sprintf(filename,"%sstate%d.vtk",spar.dir,carrays->indexOut);
+                if(write_vtk_state(filename,mesh,carrays,msg)){
+                    sprintf(temp,"State%d VTK file written",carrays->indexOut);
+                    Notify(temp,MSG_L1,msg);	
+                } 
+
+                carrays->indexOut++;	
+            }
+
+            carrays->nIter++;
+
+            stime2=clock();
+            timers->writeOut += double(stime2-stime1)/CLOCKS_PER_SEC;
+            //End IO time .....................................          
+
+            // sprintf(filename,"%sprueba.vtk",spar.dir);
+            // if(write_vtk_state(filename,mesh,carrays,msg)){
+            //     sprintf(temp,"Prueba VTK file written");
+            //     Notify(temp,MSG_L1,msg);	
+            // }  
+            // getchar();
+
         }
-
-        carrays->nIter++;
-
-        stime2=clock();
-        timers->writeOut += double(stime2-stime1)/CLOCKS_PER_SEC;
-        //End IO time .....................................          
+    }
 
 
-        // sprintf(filename,"%sprueba.vtk",spar.dir);
-        // if(write_vtk_state(filename,mesh,carrays,msg)){
-        //     sprintf(temp,"Prueba VTK file written");
-        //     Notify(temp,MSG_L1,msg);	
-        // }  
-        // getchar();
-
-
-	}
+    #endif
 	/////////////////////////////////////////////////////////////////////////
 	// END TIME LOOP
 	/////////////////////////////////////////////////////////////////////////        
@@ -206,7 +241,6 @@ EXPORT_DLL int computeSimulation(
 
     sprintf(temp,"Computation loop completed");
     Notify(temp,MSG_L1,msg);
-
 
 
     //Start closing time .....................................
@@ -385,9 +419,7 @@ EXPORT_DLL void generateTimeStep(
 
     cudaMemcpy(&(garrays->nIter), &(carrays->nIter), sizeof(int), cudaMemcpyHostToDevice );
     cudaMemcpy(&(garrays->indexOut), &(carrays->indexOut), sizeof(int), cudaMemcpyHostToDevice );
-    cudaMemcpy(&(garrays->indexDump), &(carrays->indexDump), sizeof(int), cudaMemcpyHostToDevice );
-
-
+    cudaMemcpy(&(garrays->indexDump), &(carrays->indexDump), sizeof(int), cudaMemcpyHostToDevice ); 
 
     //Start wallCalculus time .....................................
 	stime1=clock();
@@ -429,17 +461,15 @@ EXPORT_DLL void generateTimeStep(
         g_bound_solute_calculus <<<blocksPerGrid,threadsPerBlock>>> (nTasks, garrays);
     }
     #endif
-  
     
     nTasks=carrays->nw_calc;
     cublasIdamin(cuHandle, nTasks, cuPtr->localDt, 1, cuPtr->index);
-	g_get_dtmin <<<1,1>>>  (garrays, cuPtr->localDt, cuPtr->index);
-
+    // --- preCICE dt is evaluated inside this function
+	g_get_dtmin <<<1,1>>>  (garrays, cuPtr->localDt, cuPtr->index, carrays->nCoupPEKACells);
 
     nTasks=carrays->nActCells;
     blocksPerGrid = nTasks/threadsPerBlock + 1; 
     g_update_contributions <<<blocksPerGrid,threadsPerBlock>>> (nTasks, garrays);
-
 
     #if SET_SOLUTE
     #if SET_SOLUTE_UNROLL==0  //compact 
@@ -456,9 +486,7 @@ EXPORT_DLL void generateTimeStep(
 
 	stime2=clock();
 	timers->wallCalculus += double(stime2-stime1)/CLOCKS_PER_SEC;
-    //End wallCalculus time .....................................  
-
-
+    //End wallCalculus time .....................................   
 
     //Start cellUpdating time .....................................
 	stime1=clock();
@@ -479,7 +507,6 @@ EXPORT_DLL void generateTimeStep(
         }
     }
 
-
     g_set_new_dt <<<1,1>>> (garrays);
     cudaMemcpy(&(carrays->t), &(garrays->t), sizeof(double), cudaMemcpyDeviceToHost );
     cudaMemcpy(&(carrays->dt), &(garrays->dt), sizeof(double), cudaMemcpyDeviceToHost );
@@ -490,6 +517,7 @@ EXPORT_DLL void generateTimeStep(
 
     nTasks=carrays->nActCells;
     blocksPerGrid = nTasks/threadsPerBlock + 1; 
+    // --- h, hu and hv is updated here g_update_cells
 	g_update_cells <<<blocksPerGrid,threadsPerBlock>>> (nTasks, garrays);
     cudaMemcpy(&(carrays->nActWalls), &(garrays->nActWalls), sizeof(int), cudaMemcpyDeviceToHost );
 
@@ -758,7 +786,5 @@ EXPORT_DLL void generateTimeStep(
 	timers->wetDryFix += double(stime2-stime1)/CLOCKS_PER_SEC;
     //End wetDryFix time .....................................  
     #endif
-
-
+    
 }
-

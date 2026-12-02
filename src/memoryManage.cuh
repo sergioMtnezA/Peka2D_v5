@@ -30,7 +30,7 @@ EXPORT_DLL int copyComputationControls(
 
 ////////////////////////////////////////////////////////////////
 EXPORT_DLL int allocateArraysCudaMem(
-    int NCwall, int ncells, int nWallCell, int nwc, int nwb,   
+    int NCwall, int ncells, int nWallCell, int nwc, int nwb, int ncc, int nclean, 
     t_cuPtr *cuPtr);
 /*----------------------------*/
 
@@ -215,3 +215,22 @@ EXPORT_DLL int freeSoluteCudaMemory(
 /*----------------------------*/
 #endif
 
+// --- Assign coupling variables to CUDA
+#if SET_COUPLING
+__global__ void assignCouplingArraysToCudaMem(
+    t_arrays *garrays,
+    int *activeCoup,
+	int *couplingPEKAIDCells,
+    int *couplingOFIDCells,
+	double *hInt,
+	double *huInt,
+	double *hvInt,
+    double *hExt,
+	double *huExt,
+	double *hvExt,
+	int *couplingWallIDs,
+	double *qnCoup
+	);
+/*----------------------------*/
+
+#endif

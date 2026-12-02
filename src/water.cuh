@@ -32,7 +32,7 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
  * @param localDt This pointer variable contains the local time steps.
  * @param idmin This pointer variable indicates the component of the minimum time step.
  */
-__global__ void g_get_dtmin(t_arrays *arrays, double *localDt, int *idmin);
+__global__ void g_get_dtmin(t_arrays *arrays, double *localDt, int *idmin, int ncc);
 
 /**
  * @brief This function computes the right-hand side of the equations to update each physical variable.

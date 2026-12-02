@@ -4,6 +4,12 @@
 #define s_mesh_
 
 #define STR_SIZE 1024
+#define MAX_COUP_INTERFACES 4
+
+#if SET_COUPLING
+#include <vector>
+
+#endif
 
 typedef struct t_message_ t_message;
 
@@ -34,6 +40,14 @@ typedef struct t_arrays_ t_arrays;
 typedef struct t_cuPtr_ t_cuPtr;
 
 typedef struct t_timers_ t_timers;
+
+#if SET_COUPLING
+typedef struct t_coupInfo_ t_coupInfo;
+typedef struct t_coupInterface_ t_coupInterface;
+
+typedef struct t_coup_int_BC_ t_coup_int_BC;
+typedef struct t_coup_int_BC_cells_ t_coup_int_BC_cells;
+#endif
 
 /**
  * @brief Compilation and execution messages
@@ -76,6 +90,25 @@ struct t_parameters_{
 };
 
 
+#if SET_COUPLING
+/**
+ * @brief Information of the coupling interfaces (mesh)
+*/
+struct t_coupInfo_
+{
+	// The index i in mesh->out[i] (HYD_PRECICE_COUPLING)
+	int interfaceIndex; 
+
+	// First position in couplingPEKAIDCells
+	int offset;
+
+	// Number of Cells in the interface
+	int nCells;
+};
+
+#endif
+
+
 /**
  * @brief Geometrical mesh and flow data
 */
@@ -115,6 +148,32 @@ struct t_mesh_{
 	int nSolutes;
 	l_solutes *solutes;
 
+	#if SET_COUPLING
+	// --- Flag for existing Coupling Info
+	int coupOk;
+
+	// --- Coupling Information read from .CIBC file
+	t_coup_int_BC *cibc;
+
+	// --- Coupling Information read from .COUP file
+	char participantName[STR_SIZE];
+	int nCoupInterfaces;
+	char interfaceNameReceived[MAX_COUP_INTERFACES][STR_SIZE];
+	char meshNameReceived[MAX_COUP_INTERFACES][STR_SIZE];
+	char configFile[STR_SIZE];
+
+	t_coupInfo coupInfo[MAX_COUP_INTERFACES];
+
+	// Peka <- OpenFOAM
+	char alphaWater2D[STR_SIZE];
+	char velocity2D[STR_SIZE];
+	char pressure2D[STR_SIZE];
+
+	// Peka -> OpenFOAM
+	char alphaWater3D[STR_SIZE];
+	char velocity3D[STR_SIZE];
+	char pressure3D[STR_SIZE];
+	#endif
 };
 
 
@@ -497,8 +556,31 @@ struct t_arrays_{
 	double mTotalOut;	
 	double massTotalIn; /**< @brief Run-control total inflow volume accumulated during the simulation*/
 	double massTotalOut; /**< @brief Run-control total outflow volume accumulated during the simulation*/ 
-    ////////////////////////////////////////////	    
+    ////////////////////////////////////////////	 
+	
+	// --- preCICE Data
+	#if SET_COUPLING
+		// --- preCICE variables
+		double preciceDt;
+		int nCoupPEKACells;
+		int *couplingPEKAIDCells; // cellsIDIn2D
+		int *couplingOFIDCells;   // cellsIDIn3D
+		int *couplingWallIDs;    // walls Int/Ext
 
+		// Flag for set 3D cells innactive (1-> 2D // 0-> 3D)
+		int *activeCoup;
+
+		// --- preCICE Data Arrays
+		//Send
+		double *hCoupExt, *huCoupExt, *hvCoupExt;
+
+		//Receive 
+		double *hCoupInt, *huCoupInt, *hvCoupInt;
+
+		// Mass flux across the wall Int|Ext
+		double *qnCoup;
+
+	#endif
 
 	// SOLUTE ARRAYS ///////////////////////////	
 	#if SET_SOLUTE
@@ -604,7 +686,29 @@ struct t_cuPtr_{
 	double *mTotalIn, *mTotalOut;
 
 
-    double *massTotalIn, *massTotalOut;	    	
+    double *massTotalIn, *massTotalOut;
+	
+	// --- preCICE Data
+	#if SET_COUPLING
+		// --- preCICE Arrays
+		int *nCoupPEKACells;
+		int *couplingPEKAIDCells; // cellsIDIn2D
+		int *couplingOFIDCells;   // cellsIDIn3D
+		int *couplingWallIDs;     // wall Int/Ext
+
+		// Flag for set 3D cells innactive (1-> 2D // 0-> 3D)
+		int *activeCoup;
+
+		//Send
+		double *hCoupExt, *huCoupExt, *hvCoupExt;
+
+		//Receive 
+		double *hCoupInt, *huCoupInt, *hvCoupInt;
+
+		// Mass flux across the wall Int|Ext
+		double *qnCoup;
+		
+	#endif
 
 	// SOLUTE ARRAYS ///////////////////////////
 	#if SET_SOLUTE
@@ -649,6 +753,77 @@ struct t_timers_{
 	double closeSim=0.0;
 
 };
+
+
+#if SET_COUPLING
+/**
+ * @brief CPU arrays for storing the information received from OpenFOAM
+*/
+// --- Coupling interface structure (Only in CPU)
+struct t_coupInterface_{
+	// Number of faces in the OpenFOAM patch
+	int OFFaces;
+
+	// meshDim
+	int meshDim;
+
+	// OpenFOAM dx, dy, dz
+	double dx, dy, dz;
+
+	// Unit normal values at the interface
+	int nx, ny;
+
+	// Mass check at the interface
+	std::vector<double> edgeLen;      // Peka edge length (id2D|id3D) per coupling cell
+	double faceWidth;                 // OpenFOAM face width along the patch
+	double volPK, volOF, volOFin;     // accumulated volumes [m3]
+
+	// Informations sent to OF
+	std::vector<double> s_hSnd, s_qtSnd, s_zBed; // Depth, tangential unit discharge, OF bed elevation
+
+	// Variables for map function (nearest neighbor)
+	int nCols;											// Number of OF columns
+	double colTop;										// Height of OF column (must be changed for patches with variable heights)
+	double mapMaxDist; 									// Maximum dist Cell <-> Column per interface
+	std::vector<int> faceCol;							// Stores which column hold each cell
+	std::vector<int> cellCol;							// Nearest OF column for Peka Cell
+	std::vector<double> hPf; 							// OF depth from p_rgh (per column)
+	std::vector<std::vector<int>> colCells;				// Matrix to store the indices of nearest cells and columns
+
+	// Vectors for preCICE mapping
+	std::vector<int> vertexIDs;							// Holds the preCICE IDs of each OF face
+	std::vector<double> OFCoord; 						// Holds the coordinates of each OF face
+
+	// Peka edge <-> OpenFOAM column
+	std::vector<int> ovCell, ovCol; // Local Peka cell index, OF column index
+	std::vector<double> ovLen;		// Interface length [m]
+
+    // Read arrays (OpenFOAM -> Peka)
+    std::vector<double> alpha2D, velocity2D, pressure2D;
+    // Write arrays (Peka -> OpenFOAM)
+    std::vector<double> alpha3D, velocity3D, pressure3D;
+};
+
+/**
+ * @brief Internal boundary (interface data)
+*/
+struct t_coup_int_BC_cells_{
+	char interfaceName[STR_SIZE];
+	int nPairs;
+	int *cellsIDIn2D;
+	int *cellsIDIn3D;
+};
+
+/**
+ * @brief Internal boundary (Coupling interfaces)
+*/
+struct t_coup_int_BC_{
+	int version; 											// File Version 202611
+	int nCoupInterfaces;									// Number of interfaces (min 2 / max 4)
+	t_coup_int_BC_cells_ cellsIDs[MAX_COUP_INTERFACES];		// Coupling cells set (min 2 / max 4)
+};
+
+#endif
 
 
 #endif

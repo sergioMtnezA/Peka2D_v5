@@ -1,6 +1,7 @@
 # Compilation files
 peka2D
 gpeka2D
+gpeka2d
 *.so
 *.o
 *.exe
@@ -30,6 +31,9 @@ gpeka2D
 # ignore directories
 .pytest_cache/
 __pycache__/
+
+# ignore precice files and directories
+precice*
 
 # tests files
 *.vtk

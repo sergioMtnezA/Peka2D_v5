@@ -1,8 +1,12 @@
+#ifndef CALCULATE_CUH_
+#define CALCULATE_CUH_
+
 #include <time.h>
 #include <stdlib.h>
 #include <math.h>
 #include <stdint.h>
 #include <omp.h>
+#include <vector>
 
 #include "cuda.h"
 #include "cuda_runtime.h"
@@ -29,7 +33,6 @@ EXPORT_DLL int computeSimulation(
     t_arrays *carrays,
     t_timers *timers,
 	t_message *msg);
-/*----------------------------*/
 
 ////////////////////////////////////////////////////////////////
 EXPORT_DLL int computeInitialBoundaryConditions(
@@ -37,7 +40,6 @@ EXPORT_DLL int computeInitialBoundaryConditions(
     t_arrays *garrays,     
     t_cuPtr *cuPtr,
     t_message *msg);
-/*----------------------------*/
 
 ////////////////////////////////////////////////////////////////
 EXPORT_DLL int computeInitialMassBalance(
@@ -45,7 +47,6 @@ EXPORT_DLL int computeInitialMassBalance(
     t_arrays *garrays,     
     t_cuPtr *cuPtr,
     t_message *msg);
-/*----------------------------*/
 
 ////////////////////////////////////////////////////////////////
 EXPORT_DLL void generateTimeStep(
@@ -55,5 +56,5 @@ EXPORT_DLL void generateTimeStep(
     t_cuPtr *cuPtr,
     t_timers *timers, 
     t_message *msg);
-/*----------------------------*/
 
+#endif
