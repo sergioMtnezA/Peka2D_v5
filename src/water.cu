@@ -7,6 +7,13 @@
 #define FRICTION_FORM 1
 #endif
 
+// Select bed slope formulation:
+// 0 = original Peka2D
+// 1 = differential bed slope (DBS)
+// 2 = integral bed slope (IBS)
+#ifndef BED_SLOPE_FORM
+#define BED_SLOPE_FORM 1
+#endif
 
 
 ////////////////////////////////////////////////////
@@ -233,45 +240,73 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
 //ccccccccccccccccccccccccccccccccccccccccccccccc bed slope
         bedSlope_term = 0.0;
         dR    = zR + hR;
-        dL    = zL + hL;       
+        dL    = zL + hL;
         dZs   = dR - dL;
 
         dZ    = zR - zL;
         if(fabs(dZ)>TOL12){
+
+            // Differential bed slope (DBS)
             ps1 = -cbar*cbar * dZ;
+
+            // Integral bed slope (IBS)
             if(dZ<0.0){
                 if(dR<zL){
                     aux1 = -hR;
                 }else{
-                    aux1 =  dZ;
+                    aux1 = dZ;
                 }
                 ps2 = -gp*(hR-0.5*fabs(aux1))*aux1;
             }else{
                 if(dL<zR){
-                    aux1 =  hL;
+                    aux1 = hL;
                 }else{
-                    aux1 =  dZ;
+                    aux1 = dZ;
                 }
                 ps2 = -gp*(hL-0.5*fabs(aux1))*aux1;
             }
-
-            bedSlope_term = ps2;
-
-            ////////////// Correccion /////////////////////
-            if(fabs(ps1)>fabs(ps2)){
-                psmax = ps1;
-            }else{
-                psmax = ps2;
-            }
-
-            if(dZs*dZ > 0.0){ // Free-surface y bed con las misma pendiente
-                if(unbar*dZ > 0.0){ // Velocidad en contra de pendiente
-                    bedSlope_term = psmax;	
-                }
-            }
             ////////////////////////////////////////////////
+            // Select bed slope formulation
+            ////////////////////////////////////////////////
+
+            #if BED_SLOPE_FORM == 0
+
+                ////////////// Original Peka2D formulation /////////////////////
+                bedSlope_term = ps2;
+
+                ////////////// Correccion /////////////////////
+                if(fabs(ps1)>fabs(ps2)){
+                    psmax = ps1;
+                }else{
+                    psmax = ps2;
+                }
+
+                if(dZs*dZ > 0.0){ // Free-surface y bed con las misma pendiente
+                    if(unbar*dZ > 0.0){ // Velocidad en contra de pendiente
+                        bedSlope_term = psmax;
+                    }
+                }
+                ////////////////////////////////////////////////
+
+            #elif BED_SLOPE_FORM == 1
+
+                // Differential bed slope (DBS)
+                bedSlope_term = ps1;
+
+            #elif BED_SLOPE_FORM == 2
+
+                // Integral bed slope (IBS)
+                bedSlope_term = ps2;
+
+            #else
+
+                #error "Invalid BED_SLOPE_FORM value"
+
+            #endif
         }
-        beta_z = - 0.5*inverseCbar*bedSlope_term; //beta1_z
+        ////////////////////////////////////////////////
+        beta_z = -0.5*inverseCbar*bedSlope_term; //beta1_z
+        ////////////////////////////////////////////////
 
         //inner state of the normal discharge -- homogeneous + bed-pressure
         hqi0=0.0;
