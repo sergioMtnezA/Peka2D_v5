@@ -1,5 +1,13 @@
 #include "water.cuh"
 
+// Select basal friction formulation:
+// 0 = original Peka2D explicit upwind friction
+// 1 = semi-implicit upwind friction (under development)
+#ifndef FRICTION_FORM
+#define FRICTION_FORM 0
+#endif
+
+
 
 ////////////////////////////////////////////////////
 __global__ void g_compute_cell_mass(int nTasks, t_arrays *arrays, double *mass){
@@ -59,6 +67,9 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
 	double dZ,dL,dR,dZs;
     double bedSlope_term,ps1,ps2,psmax;
 	double hqi0,hqi1,hqi2;
+
+    // Auxiliary terms for semi-implicit Manning friction
+    double M1star, M2star, M3star, A, Delta, B, hun_corr;
 	
 	double beta_f;
 	double maxh, minU, manning2;
@@ -219,7 +230,7 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
 
 
 
-        //ccccccccccccccccccccccccccccccccccccccccccccccc bed slope
+//ccccccccccccccccccccccccccccccccccccccccccccccc bed slope
         bedSlope_term = 0.0;
         dR    = zR + hR;
         dL    = zL + hL;       
@@ -288,6 +299,28 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
         //ccccccccccccccccccccccccccccccccccccccccccccccccccccc friction_slope
         friction_term=0.0;
 
+
+        #if FRICTION_FORM == 1
+            if (wetWall == 1 &&
+                landl[0] < 0.0 &&
+                landl[2] > 0.0) {
+
+                M1star = hqi1;
+
+                if (landl[1] >= 0.0) {
+
+                    // Positive subcritical flow
+                    M3star = hL * unL * vtL + (eigel[0][1] * alfal[0] - beta_z) * vtbar;
+
+                } else {
+
+                    // Negative subcritical flow
+                    M3star = hR * unR * vtR - (eigel[2][1] * alfal[2] + beta_z) * vtbar;
+                }
+            }
+        #endif
+
+
         if(wetWall==1){
             maxh=fmax(hL,hR);
             minU=fmin(modUR,modUL);
@@ -305,7 +338,7 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
                 nux=arrays->u[id1]/modUL;
                 nuy=arrays->v[id1]/modUL;
             }else if(modUR>TOL12){
-                modUbar=modUL;
+                modUbar=modUL; 
                 nux=arrays->u[id2]/modUR;
                 nuy=arrays->v[id2]/modUR;
             }
@@ -331,25 +364,79 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
                 dint = arrays->distNormal[idx];
             }
 
-            //ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
-            // Integrated friction force
-            friction_term = -1.* stress/_rhow_ * dint;
-            //ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo	
 
-            //*****************************************
-            // turbulent friction energy limitation
-            friction_t = fabs(friction_term)/(cbar*cbar);
+            // -----------------------------------------------
+            #if FRICTION_FORM == 1
+            if (landl[0] < 0.0 &&
+                landl[2] > 0.0) {
 
-            //Limite = fabs(un)*modUbar/(2g);
-            aux1 = 10. * 0.5*fabs(unbar)*modUbar/gp;
-            aux2 = fabs(friction_t);
-            if (aux2>aux1){
-                friction_term *= (aux1/aux2);
+                if (fabs(M1star) > TOL12 &&
+                    hbar > TOL12 &&
+                    cbar > TOL12) {
+
+                A = -(M1star / fabs(M1star)) * gp * manning2 * dint
+                     / (2.0 * cbar * hbar * hbar * cbrt(hbar));
+
+                // Discriminant of the quadratic equation
+                Delta = 1.0 - 4.0 * A * M1star
+                        - 4.0 * A * A * hbar * hbar
+                        * M3star * M3star / (M1star * M1star);
+
+
+                // Correction factor for semi-implicit Manning friction
+                if (Delta >= 1.0) {
+
+                    B = (2.0 + 2.0 * A * hbar * hbar
+                        * M3star * M3star / (M1star * M1star * M1star))
+                        / (1.0 + sqrt(Delta));
+                    
+                    } else {
+
+                        // Friction fix for Delta < 1.0
+                        B = 0.0;
+
+                    }
+
+                    // Corrected normal momentum
+                    hun_corr = M1star * B;  
+
+            // ------------------------------------------------------------------------------------          
+                    // Semi-implicit Manning friction
+                    friction_term = 2.0 * cbar * (hun_corr - M1star); // T_n
+            // ------------------------------------------------------------------------------------ 
+                }
             }
-            //**************************************
+            #endif
+
+            //ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
+            #if FRICTION_FORM == 1
+                // Use original friction in regimes not yet implemented
+                if (!(landl[0] < 0.0 &&
+                    landl[2] > 0.0)) {
+            #endif
+
+                    // Integrated friction force
+                    friction_term = -1.* stress/_rhow_ * dint;
+
+                    //*****************************************
+                    // turbulent friction energy limitation
+                    friction_t = fabs(friction_term)/(cbar*cbar);
+
+                    //Limite = fabs(un)*modUbar/(2g);
+                    aux1 = 10. * 0.5*fabs(unbar)*modUbar/gp;
+                    aux2 = fabs(friction_t);
+                    if (aux2>aux1){
+                        friction_term *= (aux1/aux2);
+                    }
+                    //**************************************
+
+            #if FRICTION_FORM == 1
+                }
+            #endif
+        //ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo	
 
         }//end mojado==1
-        beta_f = - 0.5*inverseCbar*friction_term; //beta1_f
+        beta_f = - 0.5*inverseCbar*friction_term; //beta1_f   // sigma_1
 
 
         //ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc friction fix
@@ -986,8 +1073,8 @@ __global__ void g_compute_mass_error(t_arrays *arrays){
         mass0 += arrays->mTotalOut;  
                
         mass0 += arrays->qTotalIn*arrays->dt;
-        mass0 -= arrays->qTotalOut*arrays->dt; 
-
+        mass0 -= arrays->qTotalOut*arrays->dt;
+         
         //------------------------------------------//
         mass0 += arrays->rainVolume; // Add rainfall contribution to the expected water volume [m3]
         //------------------------------------------//
