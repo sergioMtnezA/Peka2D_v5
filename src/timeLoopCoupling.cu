@@ -1235,8 +1235,11 @@ EXPORT_DLL int reconstructVariables(
     // faces where OF flows out (towards Peka) carry OF's own flux, which OF imposes
     // itself; the remaining (inflow) faces carry the rest of Peka's flux, so that
     // the total flux OF passes through the patch equals qnCoup.
-    std::vector<double> hWCol(nCols, 0.0), hInCol(nCols, 0.0), qOutCol(nCols, 0.0);
-    std::vector<double> aSend(ci.OFFaces, 0.0), unOFf(ci.OFFaces, 0.0);
+    std::vector<double> hWCol(nCols, 0.0);
+    std::vector<double> hInCol(nCols, 0.0);
+    std::vector<double> qOutCol(nCols, 0.0);
+    std::vector<double> aSend(ci.OFFaces, 0.0);
+    std::vector<double> unOFf(ci.OFFaces, 0.0);
     std::vector<char>   isOut(ci.OFFaces, 0);
     for (i=0; i<ci.OFFaces; i++) {
         c = ci.faceCol[i];
@@ -1255,8 +1258,10 @@ EXPORT_DLL int reconstructVariables(
 
         // OF state received on this face (OF's own on outflow faces, echo on inflow)
         double aOF = fmin(fmax(ci.alpha2D[i], 0.0), 1.0);
-        unOFf[i]   = ci.velocity2D[(i*3)]*ci.nx + ci.velocity2D[(i*3)+1]*ci.ny;
-        if (aOF > TOL6 && unOFf[i] > 0.0) {      // OF flows out through it (towards Peka)
+        double unMin = 0.01*sqrt(9.81*fmax(hSCol[c], ci.dz));   // Fr ~ 0.01
+        
+        unOFf[i] = ci.velocity2D[(i*3)]*ci.nx + ci.velocity2D[(i*3)+1]*ci.ny;
+        if (aOF > 0.5 && unOFf[i] > unMin) {
             isOut[i] = 1;
             qOutCol[c] += aOF * unOFf[i] * ci.dz;
         } else {
@@ -1313,17 +1318,6 @@ EXPORT_DLL int reconstructVariables(
             ci.velocity3D[(i*3) + 2] = 0.0;
         }
 
-        
-        if (alpha > 0.0) {
-            ci.velocity3D[(i*3)] = u;
-            ci.velocity3D[(i*3) + 1] = v;
-            ci.velocity3D[(i*3) + 2] = 0.0;
-        } else {
-            ci.velocity3D[(i*3)] = 0.0;
-            ci.velocity3D[(i*3) + 1] = 0.0;
-            ci.velocity3D[(i*3) + 2] = 0.0;
-        }
-
         // --- Pressure (hydrostatic, p_rgh)
         // p: face-averaged hydrostatic pressure (eta = free surface, z = face centre)
         //   full water face : -g*rhoW*(eta - z)   (p linear in z: centre = face average)
@@ -1342,14 +1336,17 @@ EXPORT_DLL int reconstructVariables(
         gh = g * (z - href);
         rho = alpha * rhoW + (1.0 - alpha) * rhoA;
         rhogh = gh * rho;
-        if (alpha >= 1.0) {
+        if (alpha >= 0.5) { // 1.0
             p = -g * rhoW * (etaP - z);
-        } else if (alpha <= TOL6) {
+        } else {
+            p = -g * rhoA * (etaP - z);
+        }
+        /*} else if (alpha <= TOL6) {
             p = -g * rhoA * (etaP - z);
         } else {
             p = -g * ( rhoW * alpha         * ((etaP - zb)  - 0.5*alpha*ci.dz)
                      + rhoA * (1.0 - alpha) * ((etaP - eta) - 0.5*(1.0 - alpha)*ci.dz) );
-        }
+        }*/
         ci.pressure3D[i] = p - rhogh;
 
 
