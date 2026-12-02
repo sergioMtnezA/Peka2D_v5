@@ -1,11 +1,12 @@
 #include "water.cuh"
 
 // Select basal friction formulation:
-// 0 = original Peka2D friction
-// 1 = semi-implicit friction (under development)
-#ifndef USE_SEMI_IMPLICIT_FRICTION
-#define USE_SEMI_IMPLICIT_FRICTION 1
+// 0 = original Peka2D explicit upwind friction
+// 1 = semi-implicit upwind friction (under development)
+#ifndef FRICTION_FORM
+#define FRICTION_FORM 1
 #endif
+
 
 
 ////////////////////////////////////////////////////
@@ -69,7 +70,6 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
 
     // Auxiliary terms for semi-implicit Manning friction
     double M1star, M2star, M3star, A, Delta, B, hun_corr;
-    //double hun2_corr, un_corr, h_corr, hunvt_corr, hvt_corr;
 	
 	double beta_f;
 	double maxh, minU, manning2;
@@ -230,7 +230,7 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
 
 
 
-        //ccccccccccccccccccccccccccccccccccccccccccccccc bed slope
+//ccccccccccccccccccccccccccccccccccccccccccccccc bed slope
         bedSlope_term = 0.0;
         dR    = zR + hR;
         dL    = zL + hL;       
@@ -299,26 +299,27 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
         //ccccccccccccccccccccccccccccccccccccccccccccccccccccc friction_slope
         friction_term=0.0;
 
-        #if USE_SEMI_IMPLICIT_FRICTION
+
+        #if FRICTION_FORM == 1
             if (wetWall == 1 &&
                 landl[0] < 0.0 &&
-                landl[1] >= 0.0 &&
                 landl[2] > 0.0) {
 
                 M1star = hqi1;
-                
-                /*
-                // include (+ 0.5 * gp * hL * hL) ???
-                M2star = hL * unL * unL
-                        + 0.5 * gp * hL * hL
-                        + landl[0] * landl[0] * alfal[0]
-                        - landl[0] * beta_z;
-                */
 
-                M3star = hL * unL * vtL
-                        + (landl[0] * alfal[0] - beta_z) * vtbar;
+                if (landl[1] >= 0.0) {
+
+                    // Positive subcritical flow
+                    M3star = hL * unL * vtL + (eigel[0][1] * alfal[0] - beta_z) * vtbar;
+
+                } else {
+
+                    // Negative subcritical flow
+                    M3star = hR * unR * vtR - (eigel[2][1] * alfal[2] + beta_z) * vtbar;
+                }
             }
         #endif
+
 
         if(wetWall==1){
             maxh=fmax(hL,hR);
@@ -337,7 +338,7 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
                 nux=arrays->u[id1]/modUL;
                 nuy=arrays->v[id1]/modUL;
             }else if(modUR>TOL12){
-                modUbar=modUL;
+                modUbar=modUL; 
                 nux=arrays->u[id2]/modUR;
                 nuy=arrays->v[id2]/modUR;
             }
@@ -365,9 +366,8 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
 
 
             // -----------------------------------------------
-            #if USE_SEMI_IMPLICIT_FRICTION
+            #if FRICTION_FORM == 1
             if (landl[0] < 0.0 &&
-                landl[1] >= 0.0 &&
                 landl[2] > 0.0) {
 
                 if (fabs(M1star) > TOL12 &&
@@ -383,71 +383,35 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
                         * M3star * M3star / (M1star * M1star);
 
 
-                    // Correction factor for semi-implicit Manning friction
-                    if (Delta >= 0.0) {
-                        B = (2.0 + 2.0 * A * hbar * hbar
-                            * M3star * M3star / (M1star * M1star * M1star))
-                            / (1.0 + sqrt(Delta));
+                // Correction factor for semi-implicit Manning friction
+                if (Delta >= 1.0) {
 
-                        // Corrected normal momentum
-                        hun_corr = M1star * B;  
+                    B = (2.0 + 2.0 * A * hbar * hbar
+                        * M3star * M3star / (M1star * M1star * M1star))
+                        / (1.0 + sqrt(Delta));
+                    
+                    } else {
 
+                        // Friction fix for Delta < 1.0
+                        B = 0.0;
+
+                    }
+
+                    // Corrected normal momentum
+                    hun_corr = M1star * B;  
 
             // ------------------------------------------------------------------------------------          
-                        // Semi-implicit Manning friction
-                        friction_term = 2.0 * cbar * (hun_corr - M1star); // T_n
-
+                    // Semi-implicit Manning friction
+                    friction_term = 2.0 * cbar * (hun_corr - M1star); // T_n
             // ------------------------------------------------------------------------------------ 
-                        /*
-                        //---------------------------------------------------
-                        // Corrected normal momentum flux (second equation)
-                        hun2_corr = M2star
-                                    + (friction_term / (2.0 * cbar)) * (unbar - cbar);
-
-                        // Corrected normal velocity
-                        if (fabs(hun_corr) > TOL12) {
-                            un_corr = hun2_corr / hun_corr;
-                        } else {
-                            un_corr = 0.0;
-                        }
-
-                        // Corrected water depth
-                        if (fabs(un_corr) > TOL12) {
-                            h_corr = hun_corr / un_corr;
-                        } else {
-                            h_corr = 0.0;
-                        }
-
-                        // Corrected tangential momentum flux (third equation)
-                        hunvt_corr = M3star
-                                    + (friction_term / (2.0 * cbar)) * vtbar;
-
-
-                        // Corrected tangential momentum
-                        if (fabs(un_corr) > TOL12) {
-                            hvt_corr = hunvt_corr / un_corr;
-                        } else {
-                            hvt_corr = 0.0;
-                        }
-
-                        //---------------------------------------------------
-
-                    // if Delta < 0
-                    } else {
-                        printf("ERROR: Invalid Delta in semi-implicit friction. "
-                                "Wall idx = %d, Delta = %.15e\n", idx, Delta);
-                        asm("trap;");
-                    */
-                    }
                 }
             }
             #endif
 
             //ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo
-            #if USE_SEMI_IMPLICIT_FRICTION
+            #if FRICTION_FORM == 1
                 // Use original friction in regimes not yet implemented
                 if (!(landl[0] < 0.0 &&
-                    landl[1] >= 0.0 &&
                     landl[2] > 0.0)) {
             #endif
 
@@ -466,7 +430,7 @@ __global__ void g_wall_rotated_calculus(int nTasks, t_arrays *arrays, double *lo
                     }
                     //**************************************
 
-            #if USE_SEMI_IMPLICIT_FRICTION
+            #if FRICTION_FORM == 1
                 }
             #endif
         //ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo	
@@ -1109,8 +1073,8 @@ __global__ void g_compute_mass_error(t_arrays *arrays){
         mass0 += arrays->mTotalOut;  
                
         mass0 += arrays->qTotalIn*arrays->dt;
-        mass0 -= arrays->qTotalOut*arrays->dt; 
-
+        mass0 -= arrays->qTotalOut*arrays->dt;
+         
         //------------------------------------------//
         mass0 += arrays->rainVolume; // Add rainfall contribution to the expected water volume [m3]
         //------------------------------------------//
