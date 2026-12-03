@@ -689,7 +689,11 @@ __global__ void g_update_open_boundary(int nTasks, t_arrays *arrays,
             // HYD_OUTFLOW_HZ 12
             // HYD_OUTFLOW_FREE 13
             // HYD_OUTFLOW_FR 14
-            // HYD_OUTFLOW_NORMAL 15            
+            // HYD_OUTFLOW_NORMAL 15
+            //------------------------------------------//
+            // HYD_OUTFLOW_FREE_NOCRIT 16
+            // HYD_OUTFLOW_H 17
+            //------------------------------------------//
 
             if(typebc==HYD_OUTFLOW_GAUGE){ //q(hz)
 
@@ -900,7 +904,63 @@ __global__ void g_update_open_boundary(int nTasks, t_arrays *arrays,
 				}
                 __syncthreads();    
 
-            } //end if(typebc==HYD_OUTFLOW_FREE){			       
+            } //end if(typebc==HYD_OUTFLOW_FREE){         
+
+            //------------------------------------------//
+            //------------------------------------------//
+
+            //------------------------------------------//
+            else if(typebc==HYD_OUTFLOW_FREE_NOCRIT){ // free outflow without critical-flow enforcement
+                if(ithread<nbc){
+                    if(localh[ithread] >= arrays->minh){
+                        hun = localhu[ithread]*arrays->nxWallBound[idx]
+                            + localhv[ithread]*arrays->nyWallBound[idx];
+                        if(hun < 0.0){ //prevent backflow
+                            localhu[ithread] = 0.0;
+                            localhv[ithread] = 0.0;
+                        }
+                    }
+                }
+                __syncthreads();
+            } //end if(typebc==HYD_OUTFLOW_FREE_NOCRIT){
+            //------------------------------------------//
+
+            //------------------------------------------//
+            else if(typebc==HYD_OUTFLOW_H){ // Constant water depth
+
+                if(ithread<nbc){
+
+                    // For HYD_OUTFLOW_H, hzSeriesOBC stores water depth
+                    // instead of water surface elevation.
+                    const double h0 = arrays->hzSeriesOBC[ip0];
+
+                    if(localh[ithread]>=arrays->minh){
+
+                        // Prescribe water depth
+                        localh[ithread]=h0;
+
+                        // Compute outward normal unit discharge
+                        hun=localhu[ithread]*arrays->nxWallBound[idx]
+                        +localhv[ithread]*arrays->nyWallBound[idx];
+
+                        // Prevent backflow and discharge in dry cells
+                        if(hun<0.0 || h0<arrays->minh){
+                            localhu[ithread]=0.0;
+                            localhv[ithread]=0.0;
+                        }
+
+                    }else{
+
+                        // Ensure zero discharge in dry cells
+                        localhu[ithread]=0.0;
+                        localhv[ithread]=0.0;
+                    }
+                }
+
+                __syncthreads();
+
+            } // end HYD_OUTFLOW_H
+            //------------------------------------------//
 				
         }
     }

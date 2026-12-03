@@ -42,6 +42,10 @@
 #define HYD_OUTFLOW_FREE 13
 #define HYD_OUTFLOW_FR 14
 #define HYD_OUTFLOW_NORMAL 15
+//------------------------------------------//
+#define HYD_OUTFLOW_FREE_NOCRIT 16 // Free outflow without critical-flow enforcement
+#define HYD_OUTFLOW_H 17 // Constant water depth
+//------------------------------------------//
 
 
 typedef struct Peka2D_Setup_ Peka2D_Setup;

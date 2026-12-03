@@ -1709,7 +1709,11 @@ int readOpenBoundaryNodes(
                 type==HYD_OUTFLOW_HZ ||
                 type==HYD_OUTFLOW_FREE ||
                 type==HYD_OUTFLOW_FR||
-                type==HYD_OUTFLOW_NORMAL){
+                type==HYD_OUTFLOW_NORMAL||
+                //------------------------------------------//
+                type==HYD_OUTFLOW_FREE_NOCRIT ||
+                type==HYD_OUTFLOW_H){
+                //------------------------------------------//
                 countOutlet--;
                 inlet=0;
             }else{
@@ -2022,7 +2026,11 @@ int readOpenBoundaryFile(
             type==HYD_OUTFLOW_HZ ||
             type==HYD_OUTFLOW_FREE ||
             type==HYD_OUTFLOW_FR||
-            type==HYD_OUTFLOW_NORMAL){
+            type==HYD_OUTFLOW_NORMAL||
+            //------------------------------------------//
+            type==HYD_OUTFLOW_FREE_NOCRIT ||
+            type==HYD_OUTFLOW_H){
+            //------------------------------------------//
             inlet=0;
             strcpy(mesh->out[countOutlet].idname,bcidname);
             mesh->out[countOutlet].type=type;
@@ -2049,7 +2057,7 @@ int readOpenBoundaryFile(
         // Read boundary table file
         sprintf(fdataname,"%s%s",spar->dir,label);
         fdata=fopen(fdataname,"r");
-        if(fdata==NULL && type!=HYD_OUTFLOW_FREE){
+        if(fdata==NULL && type!=HYD_OUTFLOW_FREE && type!=HYD_OUTFLOW_FREE_NOCRIT){
             sprintf(temp,"File with boundary data %s not found",fdataname);
             Notify(temp,MSG_ERROR,e);
             fclose(fp);
@@ -2192,11 +2200,68 @@ int readOpenBoundaryFile(
                 fclose(fdata);
                 break;
 
+            //------------------------------------------//
             case HYD_OUTFLOW_FREE: //salida libre
+            //------------------------------------------//
+            case HYD_OUTFLOW_FREE_NOCRIT: //salida libre sin critico
+
                 mesh->out[countOutlet].n=0;
                 nTotalSeriesOut += 0;            
                 break;
+            //------------------------------------------//
+            
+            //------------------------------------------//
+            case HYD_OUTFLOW_H: { // Constant water depth
 
+                char depthLabel[32], depthUnits[32];
+                double h0;
+
+                // Read and validate water depth units
+                if(fscanf(fdata,"%31s %31s",depthLabel,depthUnits) != 2 ||
+                strcmp(depthLabel,"depthUnits") != 0 ||
+                strcmp(depthUnits,"m") != 0){
+
+                    Notify("Invalid water depth units (expected: depthUnits m)",
+                        MSG_ERROR,e);
+                    fclose(fdata);
+                    fclose(fp);
+                    return(0);
+                }
+
+                // Read and validate prescribed water depth
+                if(fscanf(fdata,"%31s %lf",depthLabel,&h0) != 2 ||
+                strcmp(depthLabel,"waterDepth") != 0 ||
+                !isfinite(h0) ||
+                h0 < 0.0){
+
+                    Notify("Invalid prescribed water depth",
+                        MSG_ERROR,e);
+                    fclose(fdata);
+                    fclose(fp);
+                    return(0);
+                }
+
+                mesh->out[countOutlet].n=1;
+                nTotalSeriesOut += 1;
+
+                // Reuse hZ storage for prescribed water depth
+                mesh->out[countOutlet].hZ=(double*) malloc(sizeof(double));
+
+                if(mesh->out[countOutlet].hZ == NULL){
+                    Notify("Could not allocate prescribed water depth",
+                        MSG_ERROR,e);
+                    fclose(fdata);
+                    fclose(fp);
+                    return(0);
+                }
+
+                mesh->out[countOutlet].hZ[0]=h0;
+
+                fclose(fdata);
+                break;
+            }
+            //------------------------------------------//
+            
             case HYD_OUTFLOW_FR: //Froude cte
                 mesh->out[countOutlet].n=1;
                 nTotalSeriesOut += 1;
