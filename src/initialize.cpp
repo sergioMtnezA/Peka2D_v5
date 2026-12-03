@@ -862,6 +862,23 @@ EXPORT_DLL int initilizeBoundaryControlArrays(
                         break;
                     case HYD_OUTFLOW_FREE:
                         break;
+                    
+                    //------------------------------------------//
+                    case HYD_OUTFLOW_FREE_NOCRIT:
+                        break;
+                    //------------------------------------------//
+                    case HYD_OUTFLOW_H: // Constant water depth
+                        idx = countIdx0;
+                        carrays->tSeriesOBC[idx] = 0.0;
+                        carrays->qSeriesOBC[idx] = 0.0;
+
+                        // For HYD_OUTFLOW_H, hZ stores water depth
+                        // instead of water surface elevation.
+                        carrays->hzSeriesOBC[idx] = mesh->out[j].hZ[0];
+
+                        carrays->frSeriesOBC[idx] = 0.0;
+                        break;
+                    //------------------------------------------//
 
                     case HYD_OUTFLOW_FR:
                             idx = countIdx0;
