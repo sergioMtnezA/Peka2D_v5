@@ -60,6 +60,7 @@ __global__ void g_wall_particle_calculus(int nTasks, t_arrays *arrays, double *l
      
 
     if(i<nTasks){
+
         
         #if SET_SOLUTE_UNROLL==0 || SET_SED_UNROLL==0 //compact
         //wall index
@@ -146,16 +147,24 @@ __global__ void g_wall_particle_calculus(int nTasks, t_arrays *arrays, double *l
             //Guadalquivir
             A[0]=	0.8223322102639082;
             A[1]=	0.9119480013820693;
-            A[2]=	0.953616971290203;
-            A[3]=	0.9810636201081068;
-            A[4]=	1.0015637925002303;
-            A[5]=	1.0179328640221537;
-            A[6]=	1.031559767808893;
-            A[7]=	1.043232762408364;
-            A[8]=	1.0534425463242685;
-            A[9]=	1.0625154225207534;
-            A[10]=	1.0706794112262679;
-            A[11]=	1.0781001436879587;
+            //A[2]=	0.953616971290203;
+            //A[3]=	0.9810636201081068;
+            //A[4]=	1.0015637925002303;
+            //A[5]=	1.0179328640221537;
+            //A[6]=	1.031559767808893;
+            //A[7]=	1.043232762408364;
+            //A[8]=	1.0534425463242685;
+            //A[9]=	1.0625154225207534;
+            //A[10]=	1.0706794112262679;
+            //A[11]=	1.0781001436879587;
+
+            //SYTHETIC ESTUARY
+
+            A[0] = 0.894139;
+            A[1] = 0.983423;
+            A[2] = 1.02494;
+            A[3] = 1.05228;
+            A[4] = 1.07271;    
 
 
             dhphi=(qnormalL*A[jphi]/nSolutes)*dphi;
@@ -248,7 +257,7 @@ __global__ void g_bound_particle_calculus(int nTasks, t_arrays *arrays){
 
         #if SET_MULTILAYER
         hun = hu*arrays->nxWallBound[iBoundCell] + hv*arrays->nyWallBound[iBoundCell];  
-        hun /=nSOlutes;
+        hun /=nSolutes;
         #else
         hun = hu*arrays->nxWallBound[iBoundCell] + hv*arrays->nyWallBound[iBoundCell];  
         #endif
@@ -309,31 +318,33 @@ __global__ void g_update_particle_contributions(int nTasks, t_arrays *arrays){
         //cell index
         iactCell=i-jphi*nActCells;
         idx=arrays->actCells[iactCell];
-        #endif        
+        #endif  
 
-        #if SET_SOLUTE_UNROLL==0 || SET_SED_UNROLL==0 //compact
-        for(jphi=0;jphi<arrays->nParticles;jphi++){
-        #endif
+        if(arrays->h[idx] >= arrays->minh){      
 
-            siw0=jphi*(ncells*NCwall)+idx;
+            #if SET_SOLUTE_UNROLL==0 || SET_SED_UNROLL==0 //compact
+            for(jphi=0;jphi<arrays->nParticles;jphi++){
+            #endif
 
-            total=0.0;
-            total+=arrays->dhphi[siw0];
-            total+=arrays->dhphi[siw0+ncells];
-            total+=arrays->dhphi[siw0+2*ncells];
-            if(NCwall==4){
-                total+=arrays->dhphi[siw0+3*ncells];     
-            }
-            if(fabs(total)<TOL14){
+                siw0=jphi*(ncells*NCwall)+idx;
+
                 total=0.0;
+                total+=arrays->dhphi[siw0];
+                total+=arrays->dhphi[siw0+ncells];
+                total+=arrays->dhphi[siw0+2*ncells];
+                if(NCwall==4){
+                    total+=arrays->dhphi[siw0+3*ncells];     
+                }
+                if(fabs(total)<TOL14){
+                    total=0.0;
+                }
+                arrays->dhphi[siw0]=total;                
+                    
+            #if SET_SOLUTE_UNROLL==0 || SET_SED_UNROLL==0 //compact
             }
-            arrays->dhphi[siw0]=total;                
-                
-        #if SET_SOLUTE_UNROLL==0 || SET_SED_UNROLL==0 //compact
-        }
-        #endif
+            #endif
 
-        
+        }  
     }
 }
 
@@ -378,7 +389,7 @@ __global__ void g_update_particle_cells(int nTasks, t_arrays *arrays){
         #endif 
 
 
-        if(arrays->h[idx]>TOL12){ //wet cells
+        if(arrays->h[idx]>=arrays->minh){ //wet cells
 
             hlayer=arrays->h[idx]/nSolutes;
 
@@ -428,7 +439,7 @@ double hlayer;
 double sqrhL, sqrhR;
 
 double dt;
-double epsis1 = 0.005;
+double epsis1 = 0.0002;
 
 //double A,C,B;
 double Bi,Ci;
@@ -446,8 +457,10 @@ double hbar, ubar,vbar;
 double sigmaD, sigmap, sigmah, sigmaMax;
 double As, Ai, Asigma;
 double Ri;
-double ra = 0.99;
-double n = 1;
+double ra = 0.01;
+
+
+double n = 2;
 double k = 0.41;
 double z_depth;
 
@@ -495,8 +508,8 @@ dt=arrays->dt;
             //ccccccccccccccccccccccccccc ESTUARY VERSION
             #if EDDY_VISCOSITY
                 
-                sigmap = -0.3;
-                sigmah = -0.8;
+                sigmap = -0.001;
+                sigmah = -0.01;
 
                 //calculation of the parameters needed
                 sigmaMax = ((1+sigmap)*(1+sigmap))/4.;
@@ -515,6 +528,7 @@ dt=arrays->dt;
                         Asigma = (sigmaD + 1)*(sigmap - sigmaD);
                     }else if (sigmaD >sigmah && n == 1.){
                         Asigma = (Ai-As)*fabs(sigmaD/sigmah) + As;
+
                     }else if (sigmaD >sigmah && n == 2.){
                         Asigma = (Ai-As)*fabs(sigmaD/sigmah)*fabs(sigmaD/sigmah) + As;
                     }
@@ -522,10 +536,7 @@ dt=arrays->dt;
                     epsis2[jphi] = k*ustar*arrays->h[idx]*Asigma;
 
 
-                    if(idx == 1035457){
-                        printf("epsis %.12lf sigmaD %.12lf\n", epsis2[jphi], sigmaD);
-                        printf("depth %.12lf ustar %.12lf\n", arrays->h[idx], ustar);
-                    } 
+                    
 
                 }
 
@@ -755,16 +766,22 @@ dt=arrays->dt;
             
             }
 
+             
         
         }
         else{
-            // for(jphi=0;jphi<nInterfaces;jphi++){
-            //     sid1 = jphi*ncells+idx;
-            //     arrays->phi[sid1] = 0.0;
-            //     arrays->hphi[sid1] = 0.0;
-            
-            // }
+            if(arrays->h[idx]<=TOL12){ 
+                for(jphi=0;jphi<nInterfaces;jphi++){
+                    sid1 = jphi*ncells+idx;
+                    arrays->phi[sid1] = 0.0;
+                    arrays->hphi[sid1] = 0.0;
+                
+                }
+            } 
+        
         }
+
+        
 
     }
 
@@ -818,7 +835,7 @@ __global__ void g_wall_particle_diffusion_calculus(int nTasks, t_arrays *arrays)
     int jphi;
     int iactWall;
     int nSolutes= arrays->nSolutes;
-    int nInterface = arrays->nSolutes;
+    int nInterfaces = arrays->nSolutes;
     int nSediments = arrays->nSediments;
     int nParticles = arrays->nSolutes + nSediments;
 
@@ -1068,48 +1085,51 @@ __global__ void g_update_particle_diffusion_contributions(int nTasks, t_arrays *
     
     int i = threadIdx.x+(blockIdx.x*blockDim.x);
     if(i<nTasks){
+        if(arrays->h[idx] >= arrays->minh){
 
-        #if SET_SOLUTE_UNROLL==0  //compact 
-        //cell index
-        idx=arrays->actCells[i];
+            #if SET_SOLUTE_UNROLL==0  //compact 
+            //cell index
+            idx=arrays->actCells[i];
 
-        #elif SET_SOLUTE_UNROLL==1  //unroll  
-        //solute index
-        jphi=(int)(i/nActCells);
+            #elif SET_SOLUTE_UNROLL==1  //unroll  
+            //solute index
+            jphi=(int)(i/nActCells);
 
-        //cell index
-        iactCell=i-jphi*nActCells;
-        idx=arrays->actCells[iactCell]; 
-        #endif           
-        
-  
-        #if SET_SOLUTE_UNROLL==0  //compact 
-        for(jphi=0;jphi<nParticles;jphi++){
-        #endif
+            //cell index
+            iactCell=i-jphi*nActCells;
+            idx=arrays->actCells[iactCell]; 
+            #endif           
             
-            siw0=jphi*(ncells*NCwall)+idx;
-            total = arrays->Bwall[siw0];
-            total += arrays->Bwall[siw0+ncells];
-            total += arrays->Bwall[siw0+2*ncells];
-            if(NCwall==4){
-                total += arrays->Bwall[siw0+3*ncells];
+    
+            #if SET_SOLUTE_UNROLL==0  //compact 
+            for(jphi=0;jphi<nParticles;jphi++){
+            #endif
+                
+                siw0=jphi*(ncells*NCwall)+idx;
+                total = arrays->Bwall[siw0];
+                total += arrays->Bwall[siw0+ncells];
+                total += arrays->Bwall[siw0+2*ncells];
+                if(NCwall==4){
+                    total += arrays->Bwall[siw0+3*ncells];
+                }
+
+                sid = jphi*ncells+idx;
+                arrays->BTcell[sid] = total;
+
+                //Diffusion time step
+                if(fabs(total)>TOL12){
+                    arrays->localDtd[sid] = 1./fabs(total);
+                }
+                //printf("cell %d BTcell %lf Dtd %lf\n",idx, arrays->BTcell[sid], arrays->localDtd[sid]);
+
+                //store solute concentration
+                arrays->dhphi[sid] = arrays->phi[sid]; //phi is stored in [sid]-position of dhphi         
+                
+
+            #if SET_SOLUTE_UNROLL==0  //compact 
             }
-
-            sid = jphi*ncells+idx;
-            arrays->BTcell[sid] = total;
-
-            //Diffusion time step
-            if(fabs(total)>TOL12){
-                arrays->localDtd[sid] = 1./fabs(total);
-            }
-            //printf("cell %d BTcell %lf Dtd %lf\n",idx, arrays->BTcell[sid], arrays->localDtd[sid]);
-
-            //store solute concentration
-            arrays->dhphi[sid] = arrays->phi[sid]; //phi is stored in [sid]-position of dhphi           
-
-        #if SET_SOLUTE_UNROLL==0  //compact 
-        }
-        #endif
+            #endif
+        } 
 
     }
 
@@ -1141,6 +1161,8 @@ __global__ void g_update_particle_diffusion_cells(int nTasks, t_arrays *arrays, 
     int NCwall=arrays->NCwall;
     int nw_calc=arrays->nw_calc;
     int nInterfaces= arrays->nSolutes;
+    int nSolutes = arrays->nSolutes;
+    int nSediments = arrays->nSediments;
     int nParticles = arrays->nSolutes + arrays->nSediments;
 
     double dtd;

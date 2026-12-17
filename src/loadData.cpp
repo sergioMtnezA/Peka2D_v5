@@ -1656,7 +1656,7 @@ int readOpenBoundaryFile(
                 #if SET_SOLUTE || SET_SED
                     mesh->out[countOutlet].phi=(double**) malloc((mesh->nSolutes + mesh->nSediments)*sizeof(double*));
                     for(k=0;k<(mesh->nSolutes + mesh->nSediments);k++){
-                        mesh->out[countOutlet].phi[k]=(double*) malloc(mesh->in[countOutlet].n*sizeof(double));
+                        mesh->out[countOutlet].phi[k]=(double*) malloc(mesh->out[countOutlet].n*sizeof(double));
                     }
                 #endif
 
@@ -1814,11 +1814,11 @@ int createCrossSectionStructures(
                 mesh->sec->sec[i].node[1].y = secGroup->xs[i].p[1].y;
 
                 if(!build_section(mesh->sec->sec+i,i,e)){
-                    retu
                     
                     
                     
-                    rn(0);
+                    
+                    return(0);
                 }
         }
         if(!search_sections(mesh,e)){
@@ -1847,6 +1847,7 @@ EXPORT_DLL int loadParticleData(
     sprintf(particleGroup->initialFile,"%s%s.SOLINITIAL",spar->dir,spar->proj);
     //associted particleGroup to pksetup
     pksetup->particleGroup = particleGroup;
+    int solute_enabled_by_run=0;
 
     #if SET_SOLUTE
 
@@ -1856,7 +1857,7 @@ EXPORT_DLL int loadParticleData(
     //initialize default solute
     soluteGroup->nSolutes=0;
 
-    int solute_enabled_by_run=0;
+    //int solute_enabled_by_run=0;
 
     //Load solutes if activated
     solute_enabled_by_run = pksetup->pkrun.solutes;
@@ -1875,6 +1876,7 @@ EXPORT_DLL int loadParticleData(
     }
     #endif
 
+    int sediment_enabled_by_run=0;
     #if SET_SED
     //initialize default solute
 
@@ -1882,7 +1884,7 @@ EXPORT_DLL int loadParticleData(
     sedGroup = (Peka2D_SedGroup*) malloc(sizeof(Peka2D_SedGroup));
 
     sedGroup->nSediments=0;
-    int sediment_enabled_by_run=0;
+    //int sediment_enabled_by_run=0;
 
     //Load sediments if activated
     sediment_enabled_by_run = pksetup->pkrun.sediment;
@@ -2127,24 +2129,29 @@ int createParticleStructures(
 /*----------------------------*/
 
     int i,j;
-    Peka2D_SoluteGroup *soluteGroup;
-    Peka2D_SedGroup * sedGroup;
+    //Peka2D_SoluteGroup *soluteGroup;
+    //Peka2D_SedGroup * sedGroup;
 
-    soluteGroup = pksetup->soluteGroup;
-    sedGroup = pksetup->sedGroup;
+    //soluteGroup = pksetup->soluteGroup;
+    //sedGroup = pksetup->sedGroup;
 
-    int nSolutes = soluteGroup->nSolutes;
-    int nSediments = sedGroup->nSediments;
-    int nParticles = nSolutes + nSediments;
+    //int nSolutes = soluteGroup->nSolutes;
+    //int nSediments = sedGroup->nSediments;
+    //int nParticles = nSolutes + nSediments;
 
     t_c_cell *c1;
 
     //solute flag in mesh
-    mesh->nSolutes = nSolutes;
-    mesh->nSediments = nSediments;
-    mesh->nParticles = nSolutes + nSediments;
+    mesh->nSolutes = 0;
+    mesh->nSediments = 0;
+    mesh->nParticles = 0;
     
     #if SET_SOLUTE
+    Peka2D_SoluteGroup *soluteGroup;
+    soluteGroup = pksetup->soluteGroup;
+    int nSolutes = soluteGroup->nSolutes;
+    mesh->nSolutes = nSolutes;
+
     if(mesh->nSolutes){
         
         //solute data in mesh
@@ -2170,6 +2177,11 @@ int createParticleStructures(
     }    
     #endif
     #if SET_SED
+    Peka2D_SedGroup * sedGroup;
+    sedGroup = pksetup->sedGroup;
+    int nSediments = sedGroup->nSediments;
+    mesh->nSediments = nSediments;
+
     if(mesh->nSediments){
         
         //sediment data in mesh
@@ -2205,7 +2217,11 @@ int createParticleStructures(
     }
     #endif
 
+    int nParticles = mesh->nSolutes + mesh->nSediments;
+    mesh->nParticles = nParticles;
+
     if(mesh->nParticles){
+
         //solute variables in c_cells
         for(i=0;i<mesh->ncells;i++){
             c1=&(mesh->c_cells->cells[i]);
@@ -2227,7 +2243,7 @@ int ComputeSettlingVelocity(
     t_message *e){
 /*----------------------------*/
     int i,j;
-    Peka2D_SedGroup * sedGroup;
+    //Peka2D_SedGroup * sedGroup;
 
     int nSediments = mesh->nSediments;
     printf("nSediments %d\n", nSediments);
@@ -2236,10 +2252,12 @@ int ComputeSettlingVelocity(
     double aux1, aux2, aux3, aux4;
     double dsp;
 
-    double rhoS = mesh->sediments->rhoS;
+    //double rhoS = mesh->sediments->rhoS;
     int WsF;
 
     #if SET_SED
+    Peka2D_SedGroup * sedGroup;
+    double rhoS = mesh->sediments->rhoS;
     if(mesh->nSediments){
         WsF = mesh->sediments->WsF;
         
@@ -2288,16 +2306,27 @@ int setInitialParticleState(
 /*----------------------------*/
 
     int i,j;
+    
+    #if SET_SOLUTE 
     Peka2D_SoluteGroup *soluteGroup;
+    soluteGroup = pksetup->soluteGroup;
+    int nSolutes = soluteGroup->nSolutes;
+    #else
+    int nSolutes = 0;
+    #endif   
+
+    #if SET_SED
     Peka2D_SedGroup *sedGroup;
+    sedGroup = pksetup->sedGroup;
+    int nSediments = sedGroup->nSediments;
+    #else
+    int nSediments =0;
+    #endif
+
     Peka2D_ParticleGroup *particleGroup;
 
-    soluteGroup = pksetup->soluteGroup;
-    sedGroup = pksetup->sedGroup;
     particleGroup = pksetup->particleGroup;
 
-    int nSolutes = soluteGroup->nSolutes;
-    int nSediments = sedGroup->nSediments;
     int nParticles = nSolutes + nSediments;
 
     t_c_cell *c1;
@@ -2331,7 +2360,7 @@ int setInitialParticleState(
                     if(c1->h > TOL12){
                         c1->phi[j] = MAX(0.0,dataParticle);
                         #if SET_MULTILAYER
-                        c1->hphi[j] = c1->h/n * c1->phi[j];
+                        c1->hphi[j] = c1->h/nSolutes * c1->phi[j];
                         #else
                         c1->hphi[j] = c1->h * c1->phi[j];
                         #endif
@@ -2423,7 +2452,6 @@ int readHotstartParticleState(
             Notify(temp,MSG_ERROR,e);
             return 0;             
         }
-
         for(i=0;i<mesh->ncells;i++){
             c1=&(mesh->c_cells->cells[i]);
 
