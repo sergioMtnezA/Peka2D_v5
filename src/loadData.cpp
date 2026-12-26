@@ -1649,9 +1649,9 @@ int readOpenBoundaryFile(
             case HYD_OUTFLOW_HZ: //hz(t)
                 fscanf(fdata,"%d",&(mesh->out[countOutlet].n));
                 nTotalSeriesOut += mesh->out[countOutlet].n;
-
-                mesh->out[countOutlet].hZ=(double*) malloc(mesh->out[countOutlet].n*sizeof(double));
+                
                 mesh->out[countOutlet].t=(double*) malloc(mesh->out[countOutlet].n*sizeof(double));
+                mesh->out[countOutlet].hZ=(double*) malloc(mesh->out[countOutlet].n*sizeof(double));
 
                 #if SET_SOLUTE || SET_SED
                     mesh->out[countOutlet].phi=(double**) malloc((mesh->nSolutes + mesh->nSediments)*sizeof(double*));
@@ -1668,7 +1668,7 @@ int readOpenBoundaryFile(
                     #if SET_SOLUTE || SET_SED
                         for(k=0;k<(mesh->nSolutes + mesh->nSediments);k++){
                             fscanf(fdata,"%lf",&(mesh->out[countOutlet].phi[k][j]));
-                            printf("file id %d sol %d phi %lf \n",countOutlet,k,mesh->out[countOutlet].phi[k][j]);
+                            //printf("file id %d sol %d phi %lf \n",countOutlet,k,mesh->out[countOutlet].phi[k][j]);
                         }
                     #endif
                 }

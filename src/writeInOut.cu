@@ -204,7 +204,7 @@ EXPORT_DLL int create_computation_files(char *path, t_message *msg){
 	fclose(fp);
 
 	//solute mass balance file
-	#if SET_SOLUTE
+	#if SET_SOLUTE || SET_SED
 	sprintf(filename,"%ssoluteMassBalance.out",path);
 	fp=fopen(filename,"w");
 	fclose(fp);

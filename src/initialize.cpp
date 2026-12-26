@@ -444,8 +444,8 @@ EXPORT_DLL int allocateBoundaryArraysMem(
         
         carrays->cellZminOBC=(int*)malloc(nOBC*sizeof(int));
 
-        // carrays->nInnerCellsOBC=(int*)malloc(nOBC*sizeof(int));
-        // carrays->iniInnerIndexOBC=(int*)malloc(nOBC*sizeof(int));        
+        //carrays->nInnerCellsOBC=(int*)malloc(nOBC*sizeof(int));
+        //carrays->iniInnerIndexOBC=(int*)malloc(nOBC*sizeof(int));        
 
         //open bound cells
         //cells
@@ -667,10 +667,10 @@ EXPORT_DLL int initilizeBoundaryControlArrays(
         //inlet time series
         nTotalPointSeries = mesh->nTotalSeriesIn+mesh->nTotalSeriesOut;
         carrays->nTotalPointSeries = nTotalPointSeries;
-        nTotalSeriesIn = mesh->nTotalSeriesIn;
-        nTotalSeriesOut = mesh->nTotalSeriesOut;
-        carrays->nTotalSeriesIn = nTotalSeriesIn;
-        carrays->nTotalSeriesOut = nTotalSeriesOut;
+        // nTotalSeriesIn = mesh->nTotalSeriesIn;
+        // nTotalSeriesOut = mesh->nTotalSeriesOut;
+        // carrays->nTotalSeriesIn = nTotalSeriesIn;
+        // carrays->nTotalSeriesOut = nTotalSeriesOut;
 
         countOBC=0;
         countIdx0=0;        
@@ -844,7 +844,7 @@ EXPORT_DLL int initilizeBoundaryControlArrays(
     carrays->mTotalOut=0.0; 
 
     carrays->massTotalIn=0.0;
-    carrays->massTotalIn=0.0;       
+    carrays->massTotalOut=0.0;       
 
     return 1;
  

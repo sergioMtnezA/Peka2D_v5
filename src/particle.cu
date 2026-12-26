@@ -145,8 +145,8 @@ __global__ void g_wall_particle_calculus(int nTasks, t_arrays *arrays, double *l
             // A[11]=	1.1615235820078802;
 
             //Guadalquivir
-            A[0]=	0.8223322102639082;
-            A[1]=	0.9119480013820693;
+            //A[0]=	0.8223322102639082;
+            //A[1]=	0.9119480013820693;
             //A[2]=	0.953616971290203;
             //A[3]=	0.9810636201081068;
             //A[4]=	1.0015637925002303;
@@ -401,7 +401,7 @@ __global__ void g_update_particle_cells(int nTasks, t_arrays *arrays){
                 sid = jphi*ncells+idx;
 
                 arrays->hphi[sid] += arrays->dhphi[siw0]*dt;
-                if(fabs(arrays->hphi[sid])<TOL14){
+                if(arrays->hphi[sid]<TOL12){
                     arrays->hphi[sid]=0.0;
                 }
 
@@ -416,10 +416,18 @@ __global__ void g_update_particle_cells(int nTasks, t_arrays *arrays){
             }
             #endif
 
-        }
+        }else{
+            if(arrays->hphi[sid]<=TOL14){
+                arrays->phi[sid]=0.0; 
+                arrays->hphi[sid]=0.0; 
+            } 
+            
+        } 
     }
 
 }
+#if SET_MULTILAYER
+
 
 ////////////////////////////////////////////////////
 __global__ void g_multilayer_implicit_update_solute_cells(int nTasks, t_arrays *arrays){
@@ -439,7 +447,7 @@ double hlayer;
 double sqrhL, sqrhR;
 
 double dt;
-double epsis1 = 0.0002;
+double epsis1 = 0.0;
 
 //double A,C,B;
 double Bi,Ci;
@@ -457,7 +465,7 @@ double hbar, ubar,vbar;
 double sigmaD, sigmap, sigmah, sigmaMax;
 double As, Ai, Asigma;
 double Ri;
-double ra = 0.01;
+double ra = 0.99;
 
 
 double n = 2;
@@ -508,8 +516,8 @@ dt=arrays->dt;
             //ccccccccccccccccccccccccccc ESTUARY VERSION
             #if EDDY_VISCOSITY
                 
-                sigmap = -0.001;
-                sigmah = -0.01;
+                sigmap = -0.3;
+                sigmah = -0.61;
 
                 //calculation of the parameters needed
                 sigmaMax = ((1+sigmap)*(1+sigmap))/4.;
@@ -787,7 +795,7 @@ dt=arrays->dt;
 
 
 }
-
+#endif
 
 
 ////////////////////////////////////////////////////
@@ -815,6 +823,7 @@ __global__ void g_initialize_particle_diffusion_delta(int nTasks, t_arrays *arra
         }
     }
 }
+#endif
 
 
 ////////////////////////////////////////////////////
@@ -1223,6 +1232,3 @@ __global__ void g_update_particle_diffusion_cells(int nTasks, t_arrays *arrays, 
 
 }
 
-
-
-#endif  

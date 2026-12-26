@@ -8,9 +8,9 @@
 #define FRICTION_DIFF 3
 #define EDDY_VISCOSITY 0
 #define EDDY_VISCOSITY_LINEAR 0
-#define EDDY_VISCOSITY_PARABOLIC 0
+#define EDDY_VISCOSITY_PARABOLIC 1
 #define _Dm_ 0.0 //Molecular diffusion
-#define ws 0.0
+#define ws 2e-4
 
 /**
  * @brief This function initializes the variation of conserved variables in the arrays structure to 0.0 and the array solidWallByCell to 0.
