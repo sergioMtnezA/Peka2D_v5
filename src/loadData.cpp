@@ -1790,7 +1790,7 @@ int readOpenBoundaryFile(
                     mesh->out[countOutlet].phi=(double**) malloc(nLayers*(mesh->nSolutes + mesh->nSediments)*sizeof(double*));
                     for(l=0;l<nLayers; l++){ 
                         for(k=0;k<(mesh->nSolutes + mesh->nSediments);k++){
-                            mesh->out[countOutlet].phi[l*(mesh->nSolutes + mesh->nSediments)+k]=(double*) malloc(mesh->in[countOutlet].n*sizeof(double));
+                            mesh->out[countOutlet].phi[l*(mesh->nSolutes + mesh->nSediments)+k]=(double*) malloc(mesh->out[countOutlet].n*sizeof(double));
                         }
                     } 
                     #else  
@@ -1823,6 +1823,9 @@ int readOpenBoundaryFile(
                     #endif 
 
                     #endif
+                }
+                for(j=0;j<mesh->out[countOutlet].n;j++){
+                    fscanf(fdata,"%lf",&(mesh->out[countOutlet].hZ[j]));
                 }
                 fclose(fdata);
                 break;

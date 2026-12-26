@@ -875,8 +875,8 @@ EXPORT_DLL int copyBoundSetupArraysCudaMem(
     int nInlet = carrays->nInlet;
     int nOutlet = carrays->nOutlet;
     int nTotalPointSeries = carrays->nTotalPointSeries;
-    int nTotalSerieIn = carrays->nTotalSeriesIn;
-    int nTotalSerieOut = carrays->nTotalSeriesOut;
+    //int nTotalSerieIn = carrays->nTotalSeriesIn;
+    //int nTotalSerieOut = carrays->nTotalSeriesOut;
     int nSolutes = carrays->nSolutes;
     int nSediments = carrays->nSediments;
     int nLayers =  carrays->nLayers;
@@ -893,8 +893,8 @@ EXPORT_DLL int copyBoundSetupArraysCudaMem(
     cudaMemcpy(&(garrays->nMaxBoundCells), &(carrays->nMaxBoundCells), sizeof(int), cudaMemcpyHostToDevice );  
  
     cudaMemcpy(&(garrays->nTotalPointSeries), &(carrays->nTotalPointSeries), sizeof(int), cudaMemcpyHostToDevice );
-    cudaMemcpy(&(garrays->nTotalSeriesIn), &(carrays->nTotalSeriesIn), sizeof(int), cudaMemcpyHostToDevice );
-    cudaMemcpy(&(garrays->nTotalSeriesOut), &(carrays->nTotalSeriesOut), sizeof(int), cudaMemcpyHostToDevice );
+    //cudaMemcpy(&(garrays->nTotalSeriesIn), &(carrays->nTotalSeriesIn), sizeof(int), cudaMemcpyHostToDevice );
+    //cudaMemcpy(&(garrays->nTotalSeriesOut), &(carrays->nTotalSeriesOut), sizeof(int), cudaMemcpyHostToDevice );
 
     cudaMemcpy(&(garrays->qTotalIn), &(carrays->qTotalIn), sizeof(int), cudaMemcpyHostToDevice );
     cudaMemcpy(&(garrays->qTotalOut), &(carrays->qTotalOut), sizeof(int), cudaMemcpyHostToDevice );

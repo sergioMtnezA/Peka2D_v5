@@ -670,10 +670,10 @@ EXPORT_DLL int initilizeBoundaryControlArrays(
         //inlet time series
         nTotalPointSeries = mesh->nTotalSeriesIn+mesh->nTotalSeriesOut;
         carrays->nTotalPointSeries = nTotalPointSeries;
-        nTotalSeriesIn = mesh->nTotalSeriesIn;
-        nTotalSeriesOut = mesh->nTotalSeriesOut;
-        carrays->nTotalSeriesIn = nTotalSeriesIn;
-        carrays->nTotalSeriesOut = nTotalSeriesOut;
+        // nTotalSeriesIn = mesh->nTotalSeriesIn;
+        // nTotalSeriesOut = mesh->nTotalSeriesOut;
+        // carrays->nTotalSeriesIn = nTotalSeriesIn;
+        // carrays->nTotalSeriesOut = nTotalSeriesOut;
 
         countOBC=0;
         countIdx0=0;        
